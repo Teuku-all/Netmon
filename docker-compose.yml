@@ -1,0 +1,12 @@
+services:
+  netmon:
+    build: .
+    container_name: netmon
+    restart: unless-stopped
+    # network_mode host diperlukan agar nmap bisa membaca MAC address di jaringan lokal
+    network_mode: host
+    cap_add: [NET_RAW, NET_ADMIN]
+    volumes:
+      - ./data:/data
+      - ./config.json:/app/config.json:ro
+    env_file: .env

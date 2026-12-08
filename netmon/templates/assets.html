@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Inventaris Aset{% endblock %}
+{% block content %}
+<h1>Inventaris aset (baseline)</h1>
+<div class="sub">Perangkat yang sah di jaringan. Jika inventaris diisi, perangkat di luar daftar ini dilaporkan sebagai
+  <b>perangkat tidak terdaftar</b>, dan port di luar daftar "port diizinkan" dilaporkan sebagai <b>pelanggaran kebijakan</b>.</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>{{ 'Ubah' if edit and edit.updated_at else 'Tambah' }} aset</h2>
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <div class="row"><div><label>Alamat IP *</label><input name="ip" required value="{{ edit.ip if edit }}" class="mono"></div>
+        <div><label>MAC address</label><input name="mac" value="{{ edit.mac or '' if edit }}" class="mono" placeholder="AA:BB:CC:DD:EE:FF"></div></div>
+      <div class="row"><div><label>Nama / label</label><input name="label" value="{{ edit.label or '' if edit }}" placeholder="Server Web Utama"></div>
+        <div><label>Penanggung jawab</label><input name="owner" value="{{ edit.owner or '' if edit }}" placeholder="Tim Infrastruktur"></div></div>
+      <label>Port diizinkan (kosongkan = tidak dibatasi)</label>
+      <input name="allowed_ports" class="mono" value="{{ edit.allowed_ports or '' if edit }}" placeholder="22/tcp,80/tcp,443/tcp">
+      <label>Catatan</label><input name="notes" value="{{ edit.notes or '' if edit }}">
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="critical" {{ 'checked' if edit and edit.critical }}> Aset kritis (anomali dinaikkan tingkatnya, host mati = kritis)</label>
+      <div style="margin-top:14px"><button class="btn">Simpan</button> {% if edit %}<a class="btn ghost" href="{{ url_for('main.assets') }}">Batal</a>{% endif %}</div>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Buat baseline cepat</h2>
+    <p class="muted">Daftarkan semua host dari scan terakhir yang berhasil sebagai aset sah, dengan port yang saat ini terbuka sebagai port yang diizinkan. Lakukan saat jaringan diyakini dalam kondisi bersih, lalu tinjau hasilnya.</p>
+    <form method="post" action="{{ url_for('main.assets_import_last') }}">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn ghost">Jadikan scan terakhir sebagai baseline</button>
+    </form>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h2>{{ rows|length }} aset terdaftar</h2>
+  <table>
+    <tr><th>IP</th><th>Label</th><th>MAC</th><th>Penanggung jawab</th><th>Port diizinkan</th><th></th></tr>
+    {% for a in rows %}
+    <tr>
+      <td class="mono">{{ a.ip }}</td>
+      <td>{{ a.label or '-' }}{% if a.critical %} <span class="sev sev-high">kritis</span>{% endif %}{% if a.notes %}<div class="muted" style="font-size:12px">{{ a.notes }}</div>{% endif %}</td>
+      <td class="mono">{{ a.mac or '-' }}</td><td>{{ a.owner or '-' }}</td>
+      <td class="mono" style="font-size:12px">{{ a.allowed_ports or 'tidak dibatasi' }}</td>
+      <td style="white-space:nowrap"><a class="btn ghost sm" href="{{ url_for('main.assets', ip=a.ip) }}">Ubah</a>
+        <form method="post" action="{{ url_for('main.assets_delete') }}" style="display:inline" onsubmit="return confirm('Hapus aset {{ a.ip }}?')">
+          <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="ip" value="{{ a.ip }}">
+          <button class="btn danger sm">Hapus</button></form></td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">Belum ada aset. Tanpa inventaris, sistem mendeteksi anomali dengan membandingkan antar-scan saja.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

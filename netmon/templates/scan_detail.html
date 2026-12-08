@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% from "_macros.html" import sev, st, ports as portlist %}
+{% block title %}Scan #{{ scan.id }}{% endblock %}
+{% block content %}
+<h1>Scan #{{ scan.id }} {{ st(scan.status) }}</h1>
+<div class="sub">{{ scan.started_at|dt }} · {{ 'manual' if scan.trigger=='manual' else 'terjadwal' }} ·
+  target <span class="mono">{{ scan.targets }}</span> · opsi <span class="mono">{{ scan.nmap_args }}</span>
+  {% if scan.raw_xml %}· <a href="{{ url_for('main.scan_xml', scan_id=scan.id) }}">unduh XML Nmap</a>{% endif %}</div>
+{% if scan.error %}<div class="flash error">{{ scan.error }}</div>{% endif %}
+
+{% if anoms %}
+<div class="card" style="margin-bottom:16px">
+  <h2>Anomali dari scan ini</h2>
+  <table>{% for a in anoms %}<tr><td style="width:90px">{{ sev(a.severity) }}</td><td><b>{{ a.title }}</b><div class="muted" style="font-size:12px">{{ a.detail }}</div></td><td>{{ st(a.status) }}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>{{ hosts|length }} host aktif</h2>
+  <table>
+    <tr><th>IP</th><th>Hostname</th><th>MAC / Vendor</th><th>Aset</th><th>Port terbuka</th></tr>
+    {% for h in hosts %}{% set a = assets.get(h.ip) %}
+    <tr>
+      <td class="mono">{{ h.ip }}</td><td>{{ h.hostname or '-' }}{% if h.os_guess %}<div class="muted" style="font-size:12px">{{ h.os_guess }}</div>{% endif %}</td>
+      <td class="mono">{{ h.mac or '-' }}<div class="muted" style="font-size:12px">{{ h.vendor or '' }}</div></td>
+      <td>{% if a %}{{ a.label or '✓' }}{% if a.critical %} <span class="sev sev-high">kritis</span>{% endif %}{% else %}<span style="color:var(--high)">tidak terdaftar</span>{% endif %}</td>
+      <td>{{ portlist(ports.get(h.ip, [])|selectattr('state','equalto','open')|list) }}</td>
+    </tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,3 @@
+{% macro sev(s) %}<span class="sev sev-{{ s }}">{{ s }}</span>{% endmacro %}
+{% macro st(s) %}<span class="st st-{{ s }}">{{ {'success':'berhasil','failed':'gagal','running':'berjalan','open':'terbuka','acknowledged':'ditangani','resolved':'selesai'}.get(s, s) }}</span>{% endmacro %}
+{% macro ports(list, allowed=None) %}<span class="portlist">{% for p in list %}<span class="{{ 'bad' if p.port in [21,23,445,3389,4444,5900,6379,31337,1337] }}" title="{{ p.service or '' }} {{ p.product or '' }} {{ p.version or '' }}">{{ p.port }}/{{ p.protocol }}{% if p.service %} {{ p.service }}{% endif %}</span>{% else %}<span class="muted">—</span>{% endfor %}</span>{% endmacro %}

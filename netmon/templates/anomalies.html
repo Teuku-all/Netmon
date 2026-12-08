@@ -1,0 +1,47 @@
+{% extends "base.html" %}{% from "_macros.html" import sev, st %}
+{% block title %}Anomali{% endblock %}
+{% block content %}
+<h1>Anomali jaringan</h1>
+<div class="sub">Tandai anomali sebagai <i>ditangani</i> saat sedang diselidiki dan <i>selesai</i> setelah tindakan diambil.</div>
+
+<form class="toolbar" method="get">
+  <select name="status">
+    {% for v, l in [('open','Terbuka'),('acknowledged','Ditangani'),('resolved','Selesai'),('all','Semua')] %}
+    <option value="{{ v }}" {{ 'selected' if status==v }}>{{ l }}</option>{% endfor %}
+  </select>
+  <select name="severity"><option value="">Semua tingkat</option>
+    {% for s in severities|reverse %}<option value="{{ s }}" {{ 'selected' if sev==s }}>{{ s }}</option>{% endfor %}
+  </select>
+  <input name="q" value="{{ q }}" placeholder="Cari IP / judul / tipe">
+  <button class="btn ghost">Filter</button>
+  <a class="btn ghost" href="{{ url_for('main.anomalies_csv', status=status, severity=sev, q=q) }}">Ekspor CSV</a>
+</form>
+
+<form method="post" action="{{ url_for('main.anomalies_update') }}" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <div class="toolbar">
+    <input name="note" placeholder="Catatan tindakan (opsional), mis. 'Port 23 dimatikan oleh tim IT'" style="flex:1;min-width:300px">
+    <button class="btn sm" name="action" value="ack">Tandai ditangani</button>
+    <button class="btn sm" name="action" value="resolve">Tandai selesai</button>
+    <button class="btn ghost sm" name="action" value="reopen">Buka kembali</button>
+  </div>
+  <table>
+    <tr><th><input type="checkbox" onclick="document.querySelectorAll('.ck').forEach(c=>c.checked=this.checked)"></th>
+      <th>Tingkat</th><th>Anomali</th><th>Tipe</th><th>Terlihat</th><th>Status</th></tr>
+    {% for a in rows %}
+    <tr>
+      <td><input type="checkbox" class="ck" name="ids" value="{{ a.id }}"></td>
+      <td>{{ sev(a.severity) }}</td>
+      <td><b>{{ a.title }}</b>
+        <div class="muted" style="font-size:12px">{{ a.detail }}</div>
+        {% if a.note or a.handled_by %}<div style="font-size:12px;margin-top:4px">📝 {{ a.note or '' }} <span class="muted">— {{ a.handled_by }}, {{ a.handled_at|dt }}</span></div>{% endif %}
+      </td>
+      <td class="mono">{{ a.type }}</td>
+      <td class="mono" style="white-space:nowrap">{{ a.first_seen|dt }}{% if a.occurrences>1 %}<br><span class="muted">s.d. {{ a.last_seen|dt }} (×{{ a.occurrences }})</span>{% endif %}
+        {% if a.scan_id %}<br><a href="{{ url_for('main.scan_detail', scan_id=a.scan_id) }}">scan #{{ a.scan_id }}</a>{% endif %}</td>
+      <td>{{ st(a.status) }}</td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">Tidak ada anomali yang cocok dengan filter.</td></tr>{% endfor %}
+  </table>
+</form>
+{% endblock %}

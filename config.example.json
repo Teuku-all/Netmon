@@ -1,0 +1,25 @@
+{
+  "data_dir": "data",
+  "https": false,
+  "settings": {
+    "targets": "192.168.1.0/24",
+    "nmap_args": "-sV -T4 --top-ports 1000 --host-timeout 5m",
+    "interval_minutes": 30,
+    "retention_days": 90,
+    "host_spike_pct": 30,
+    "alerts": {
+      "min_severity": "high",
+      "base_url": "http://192.168.1.10:8080",
+      "email_enabled": false,
+      "smtp_host": "smtp.gmail.com",
+      "smtp_port": 587,
+      "smtp_user": "netmon@instansi.go.id",
+      "email_from": "netmon@instansi.go.id",
+      "email_to": "noc@instansi.go.id",
+      "telegram_enabled": false,
+      "telegram_chat_id": "",
+      "webhook_enabled": false,
+      "webhook_url": ""
+    }
+  }
+}

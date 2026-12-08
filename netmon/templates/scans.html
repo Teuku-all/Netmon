@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% from "_macros.html" import st %}
+{% block title %}Riwayat Scan{% endblock %}
+{% block content %}
+<h1>Riwayat scan</h1>
+<div class="sub">Setiap hasil scan disimpan lengkap (host, port, layanan, dan XML mentah Nmap).</div>
+<div class="card">
+<table>
+  <tr><th>#</th><th>Mulai</th><th>Selesai</th><th>Pemicu</th><th>Status</th><th>Host</th><th>Port terbuka</th><th>Anomali</th><th>Durasi</th></tr>
+  {% for s in rows %}
+  <tr>
+    <td><a href="{{ url_for('main.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td>
+    <td class="mono">{{ s.started_at|dt }}</td><td class="mono">{{ s.finished_at|dt }}</td>
+    <td>{{ 'manual' if s.trigger=='manual' else 'terjadwal' }}</td>
+    <td>{{ st(s.status) }}{% if s.error %}<div style="font-size:12px;color:var(--critical)">{{ s.error[:120] }}</div>{% endif %}</td>
+    <td>{{ s.host_count }}</td><td>{{ s.open_port_count }}</td><td>{{ s.anomaly_count or '' }}</td>
+    <td>{{ '%.0f dtk'|format(s.duration_sec) if s.duration_sec else '-' }}</td>
+  </tr>
+  {% else %}<tr><td colspan="9" class="muted">Belum ada scan.</td></tr>{% endfor %}
+</table>
+<div class="toolbar" style="margin-top:12px">
+  {% if page>1 %}<a class="btn ghost sm" href="?page={{ page-1 }}">← Sebelumnya</a>{% endif %}
+  {% if rows|length==50 %}<a class="btn ghost sm" href="?page={{ page+1 }}">Berikutnya →</a>{% endif %}
+</div>
+</div>
+{% endblock %}

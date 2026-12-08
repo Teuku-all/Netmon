@@ -1,0 +1,21 @@
+[Unit]
+Description=NetMon - pemantauan jaringan berbasis Nmap
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=netmon
+Group=netmon
+WorkingDirectory=/opt/netmon
+EnvironmentFile=-/opt/netmon/.env
+ExecStart=/opt/netmon/venv/bin/python run.py --host 0.0.0.0 --port 8080
+Restart=always
+RestartSec=10
+NoNewPrivileges=false
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

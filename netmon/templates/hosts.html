@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% from "_macros.html" import ports as portlist %}
+{% block title %}Host Aktif{% endblock %}
+{% block content %}
+<h1>Host aktif</h1>
+<div class="sub">{% if last %}Berdasarkan scan terakhir yang berhasil: <a href="{{ url_for('main.scan_detail', scan_id=last.id) }}">#{{ last.id }}</a> ({{ last.finished_at|dt }}){% else %}Belum ada scan yang berhasil.{% endif %}</div>
+
+{% if missing %}
+<div class="card" style="margin-bottom:16px;border-color:var(--high)">
+  <h2>Aset terdaftar yang tidak terlihat ({{ missing|length }})</h2>
+  <table>{% for a in missing %}<tr><td class="mono">{{ a.ip }}</td><td>{{ a.label or '-' }}</td><td>{{ a.owner or '' }}</td><td>{% if a.critical %}<span class="sev sev-high">kritis</span>{% endif %}</td></tr>{% endfor %}</table>
+</div>
+{% endif %}
+
+<div class="card">
+  <table>
+    <tr><th>IP</th><th>Hostname</th><th>MAC / Vendor</th><th>Port terbuka</th><th>Inventaris</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td class="mono">{{ r.ip }}</td>
+      <td>{{ r.hostname or '-' }}{% if r.os_guess %}<div class="muted" style="font-size:12px">{{ r.os_guess }}</div>{% endif %}</td>
+      <td class="mono">{{ r.mac or '-' }}<div class="muted" style="font-size:12px">{{ r.vendor or '' }}</div></td>
+      <td>{{ portlist(r.ports) }}</td>
+      <td>{% if r.asset %}{{ r.asset.label or 'terdaftar' }} · <a href="{{ url_for('main.assets', ip=r.ip) }}">ubah</a>
+          {% else %}<span style="color:var(--high)">tidak terdaftar</span> · <a href="{{ url_for('main.assets', ip=r.ip) }}">daftarkan</a>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">Tidak ada data.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
