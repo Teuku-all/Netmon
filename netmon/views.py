@@ -1,6 +1,8 @@
 import csv
 import io
+import os
 import secrets
+import tempfile
 import time
 from datetime import datetime
 from functools import wraps
@@ -64,6 +66,33 @@ def fmt_dt(value):
         return value
 
 
+@bp.app_template_filter("filesize")
+def fmt_filesize(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+@bp.app_template_filter("ago")
+def fmt_ago(value):
+    """Waktu relatif singkat dalam bahasa Indonesia, mis. '5 menit lalu'."""
+    if not value:
+        return "-"
+    try:
+        then = datetime.fromisoformat(value)
+    except ValueError:
+        return value
+    now = datetime.now(then.tzinfo) if then.tzinfo else datetime.now()
+    s = int((now - then).total_seconds())
+    if s < 60:
+        return "baru saja"
+    for unit, size in (("hari", 86400), ("jam", 3600), ("menit", 60)):
+        if s >= size:
+            return f"{s // size} {unit} lalu"
+    return "baru saja"
+
+
 _failed = {}
 
 
@@ -114,7 +143,14 @@ def dashboard():
     next_in = None
     if svc().next_run_at:
         next_in = max(0, int(svc().next_run_at - time.time()))
-    return render_template("dashboard.html", last=last, last_ok=last_ok, recent=recent[:10],
+    alert_cfg = d.get_setting("alerts", {}) or {}
+    setup = {
+        "targets": bool(d.get_setting("targets", "")),
+        "first_scan": last_ok is not None,
+        "baseline": d.query("SELECT COUNT(*) n FROM assets", one=True)["n"] > 0,
+        "alerts": any(alert_cfg.get(k) for k in ("email_enabled", "telegram_enabled", "webhook_enabled")),
+    }
+    return render_template("dashboard.html", last=last, last_ok=last_ok, recent=recent[:10], setup=setup,
                            trend=trend, sev_counts=sev_counts, latest_anoms=latest_anoms,
                            running=svc().running, next_in=next_in,
                            interval=d.get_setting("interval_minutes", 30),
@@ -133,11 +169,10 @@ def api_status():
 @bp.route("/scan/now", methods=["POST"])
 @login_required
 def scan_now():
-    if svc().running:
-        flash("Scan sedang berjalan, tunggu hingga selesai.", "warn")
+    if svc().trigger_now():
+        flash("Scan dimulai. Untuk jaringan /24, proses biasanya memerlukan beberapa menit; hasil akan muncul otomatis.", "ok")
     else:
-        svc().trigger_now()
-        flash("Scan manual dimulai. Halaman akan diperbarui otomatis.", "ok")
+        flash("Scan sedang berjalan. Tunggu hasilnya sebelum memulai scan baru.", "warn")
     return redirect(request.referrer or url_for("main.dashboard"))
 
 
@@ -389,4 +424,20 @@ def settings():
     alert_log = d.query("SELECT * FROM alert_log ORDER BY id DESC LIMIT 15")
     return render_template("settings.html", s={k: d.get_setting(k) for k in (
         "targets", "nmap_args", "interval_minutes", "retention_days", "scheduler_enabled")},
-        a=d.get_setting("alerts", {}), alert_log=alert_log, severities=list(SEVERITY_ORDER))
+        a=d.get_setting("alerts", {}), alert_log=alert_log, severities=list(SEVERITY_ORDER),
+        dbinfo=d.stats())
+
+
+@bp.route("/settings/backup", methods=["POST"])
+@login_required
+def db_backup():
+    """Unduh salinan lengkap database SQLite (berisi hash password: simpan di tempat aman)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "netmon.db")
+        db().backup_to(path)
+        with open(path, "rb") as f:
+            data = f.read()
+    name = f"netmon-backup-{datetime.now().strftime('%Y%m%d-%H%M')}.db"
+    return Response(data, mimetype="application/vnd.sqlite3",
+                    headers={"Content-Disposition": f"attachment; filename={name}",
+                             "Cache-Control": "no-store"})

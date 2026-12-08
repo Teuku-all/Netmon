@@ -23,13 +23,16 @@ EVENTS = ["rogue_host", "backdoor", "port_closed", "version_change", "host_down"
           "new_risky_port", "mac_spoof"]
 
 
-def generate_xml(seed=None):
+def generate_xml(seed=None, quiet=False):
+    """quiet=True menghasilkan jaringan "bersih" tanpa kejadian anomali (untuk baseline)."""
     rnd = random.Random(seed)
     hosts = [list(h) for h in BASE]
     hosts = [[ip, mac, vendor, name, list(ports)] for ip, mac, vendor, name, ports in hosts]
 
     # Sekitar 60% scan normal, sisanya memunculkan 1–2 kejadian anomali.
     events = rnd.sample(EVENTS, k=rnd.choice([1, 2])) if rnd.random() < 0.4 else []
+    if quiet:
+        events = []
     for ev in events:
         if ev == "rogue_host":
             hosts.append(["192.168.10.%d" % rnd.randint(100, 199), "DE:AD:BE:EF:%02X:%02X" %

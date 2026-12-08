@@ -1,67 +1,126 @@
-{% extends "base.html" %}{% from "_macros.html" import st %}
+{% extends "base.html" %}{% from "_macros.html" import st, icon, page_head, sev_label %}
 {% block title %}Pengaturan{% endblock %}
 {% block content %}
-<h1>Pengaturan</h1>
-<div class="sub">Konfigurasi target scan, jadwal, dan kanal notifikasi ke pihak penanggung jawab.</div>
+{{ page_head('Pengaturan', 'Atur jaringan yang dipindai, jadwalnya, dan ke mana peringatan dikirim.') }}
 
-<div class="grid g2">
-  <form method="post" class="card">
+<div class="cols even">
+  <form method="post" class="panel" id="scan">
     <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="scan">
-    <h2>Scan & jadwal</h2>
-    <label>Target (IP, CIDR, rentang, atau hostname; pisahkan dengan spasi/koma)</label>
-    <input name="targets" class="mono" value="{{ s.targets }}" placeholder="192.168.1.0/24 10.0.0.1-50">
-    <label>Opsi Nmap</label>
-    <input name="nmap_args" class="mono" value="{{ s.nmap_args }}">
-    <div class="muted" style="font-size:12px;margin-top:4px">Contoh: <span class="mono">-sV -T4 --top-ports 1000 --host-timeout 5m</span>. Tambahkan <span class="mono">-O</span> untuk deteksi OS (butuh root). Opsi output (<span class="mono">-o*</span>) dan input file tidak diizinkan.</div>
-    <div class="row">
-      <div><label>Interval (menit)</label><input name="interval_minutes" type="number" min="5" max="1440" value="{{ s.interval_minutes }}"></div>
-      <div><label>Simpan riwayat (hari)</label><input name="retention_days" type="number" min="1" value="{{ s.retention_days }}"></div>
+    <div class="panel-head"><div><h2>Scan dan jadwal</h2><p>Apa yang dipindai dan seberapa sering.</p></div></div>
+    <div class="panel-body">
+      <div class="field">
+        <label for="s-targets">Jaringan yang dipantau</label>
+        <textarea id="s-targets" name="targets" class="mono" rows="3" spellcheck="false" placeholder="192.168.1.0/24&#10;10.20.0.0/24">{{ s.targets }}</textarea>
+        <div class="hint">Masukkan satu target per baris. Bisa berupa IP, subnet CIDR, rentang, atau hostname; beberapa target dipindai dalam satu siklus. Jaringan yang tidak tersambung langsung perlu bisa dijangkau lewat rute router atau VPN.</div>
+      </div>
+      <div class="row">
+        <div><label for="s-int">Pindai setiap (menit)</label><input id="s-int" name="interval_minutes" type="number" min="5" max="1440" value="{{ s.interval_minutes }}"></div>
+        <div><label for="s-ret">Simpan riwayat selama (hari)</label><input id="s-ret" name="retention_days" type="number" min="1" value="{{ s.retention_days }}"></div>
+      </div>
+      <label class="check"><input type="checkbox" name="scheduler_enabled" {{ 'checked' if s.scheduler_enabled }}>
+        <span>Scan otomatis aktif<small>Jika dimatikan, scan hanya berjalan saat Anda menekan Scan sekarang.</small></span></label>
+      <details class="channel" style="margin-top:18px">
+        <summary>{{ icon('settings') }}<span class="ttl">Opsi lanjutan Nmap<small>Untuk pengguna yang paham Nmap.</small></span>{{ icon('chevron') }}</summary>
+        <div class="body">
+          <label for="s-args">Opsi Nmap</label>
+          <input id="s-args" name="nmap_args" class="mono" value="{{ s.nmap_args }}">
+          <div class="hint">Contoh: <code>-sV -T4 --top-ports 1000 --host-timeout 5m</code>. Tambahkan <code>-O</code> untuk deteksi sistem operasi (butuh root). Opsi output (<code>-o*</code>) dan input file tidak diizinkan.</div>
+        </div>
+      </details>
     </div>
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="scheduler_enabled" {{ 'checked' if s.scheduler_enabled }}> Scan terjadwal aktif</label>
-    <div style="margin-top:14px"><button class="btn">Simpan</button></div>
+    <div class="panel-foot"><span></span><button class="btn">{{ icon('check') }}Simpan pengaturan scan</button></div>
   </form>
 
-  <form method="post" class="card">
+  <form method="post" class="panel" id="notifikasi">
     <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="alerts">
-    <h2>Notifikasi</h2>
-    <div class="row">
-      <div><label>Kirim notifikasi untuk tingkat ≥</label>
-        <select name="min_severity">{% for sv in severities %}<option value="{{ sv }}" {{ 'selected' if a.min_severity==sv }}>{{ sv }}</option>{% endfor %}</select></div>
-      <div><label>URL dashboard (untuk tautan di pesan)</label><input name="base_url" value="{{ a.base_url }}" placeholder="http://10.0.0.5:8080"></div>
+    <div class="panel-head"><div><h2>Notifikasi</h2><p>Siapa yang diberi tahu saat anomali baru muncul.</p></div></div>
+    <div class="panel-body">
+      <div class="row">
+        <div><label for="n-min">Kirim jika tingkatnya minimal</label>
+          <select id="n-min" name="min_severity">{% for sv in severities %}<option value="{{ sv }}" {{ 'selected' if a.min_severity==sv }}>{{ sev_label(sv) }}</option>{% endfor %}</select></div>
+        <div><label for="n-url">Alamat dashboard ini</label><input id="n-url" name="base_url" value="{{ a.base_url }}" placeholder="http://10.0.0.5:8080">
+          <div class="hint">Dipakai untuk tautan di dalam pesan.</div></div>
+      </div>
+
+      <details class="channel" {{ 'open' if a.email_enabled }}>
+        <summary>{{ icon('mail') }}<span class="ttl">Email<small>Melalui server SMTP</small></span>{% if a.email_enabled %}<span class="tag ok">Aktif</span>{% else %}<span class="tag">Nonaktif</span>{% endif %}{{ icon('chevron') }}</summary>
+        <div class="body">
+          <label class="check"><input type="checkbox" name="email_enabled" {{ 'checked' if a.email_enabled }}><span>Kirim notifikasi lewat email</span></label>
+          <div class="row narrow-last"><div><label for="n-host">Server SMTP</label><input id="n-host" name="smtp_host" value="{{ a.smtp_host }}" placeholder="smtp.gmail.com"></div>
+            <div><label for="n-port">Port</label><input id="n-port" name="smtp_port" type="number" value="{{ a.smtp_port }}"></div></div>
+          <div class="row"><div><label for="n-user">Username SMTP</label><input id="n-user" name="smtp_user" value="{{ a.smtp_user }}"></div>
+            <div><label for="n-from">Alamat pengirim</label><input id="n-from" name="email_from" value="{{ a.email_from }}"></div></div>
+          <div class="field" style="margin-top:14px"><label for="n-to">Penerima</label><input id="n-to" name="email_to" value="{{ a.email_to }}" placeholder="noc@instansi.go.id, kepala.ti@instansi.go.id">
+            <div class="hint">Pisahkan dengan koma. Password SMTP dibaca dari variabel lingkungan <code>NETMON_SMTP_PASSWORD</code>, tidak disimpan di sini.</div></div>
+        </div>
+      </details>
+
+      <details class="channel" {{ 'open' if a.telegram_enabled }}>
+        <summary>{{ icon('send') }}<span class="ttl">Telegram<small>Ke chat pribadi atau grup</small></span>{% if a.telegram_enabled %}<span class="tag ok">Aktif</span>{% else %}<span class="tag">Nonaktif</span>{% endif %}{{ icon('chevron') }}</summary>
+        <div class="body">
+          <label class="check"><input type="checkbox" name="telegram_enabled" {{ 'checked' if a.telegram_enabled }}><span>Kirim notifikasi lewat Telegram</span></label>
+          <label for="n-chat" style="margin-top:12px">Chat ID</label><input id="n-chat" name="telegram_chat_id" value="{{ a.telegram_chat_id }}" placeholder="-1001234567890">
+          <div class="hint">Token bot dibaca dari <code>NETMON_TELEGRAM_TOKEN</code>.</div>
+        </div>
+      </details>
+
+      <details class="channel" {{ 'open' if a.webhook_enabled }}>
+        <summary>{{ icon('webhook') }}<span class="ttl">Webhook<small>Slack, Discord, Teams, atau SIEM</small></span>{% if a.webhook_enabled %}<span class="tag ok">Aktif</span>{% else %}<span class="tag">Nonaktif</span>{% endif %}{{ icon('chevron') }}</summary>
+        <div class="body">
+          <label class="check"><input type="checkbox" name="webhook_enabled" {{ 'checked' if a.webhook_enabled }}><span>Kirim notifikasi lewat webhook</span></label>
+          <label for="n-hook" style="margin-top:12px">URL webhook</label><input id="n-hook" name="webhook_url" value="{{ a.webhook_url }}" placeholder="https://hooks.slack.com/services/…">
+        </div>
+      </details>
     </div>
-
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:16px"><input type="checkbox" name="email_enabled" {{ 'checked' if a.email_enabled }}> <b>Email (SMTP)</b></label>
-    <div class="row"><div><label>SMTP host</label><input name="smtp_host" value="{{ a.smtp_host }}" placeholder="smtp.gmail.com"></div>
-      <div style="flex:.4"><label>Port</label><input name="smtp_port" type="number" value="{{ a.smtp_port }}"></div></div>
-    <div class="row"><div><label>SMTP user</label><input name="smtp_user" value="{{ a.smtp_user }}"></div>
-      <div><label>Pengirim</label><input name="email_from" value="{{ a.email_from }}"></div></div>
-    <label>Penerima (pisahkan dengan koma)</label><input name="email_to" value="{{ a.email_to }}" placeholder="noc@instansi.go.id, kepala.ti@instansi.go.id">
-    <div class="muted" style="font-size:12px">Password SMTP diambil dari environment variable <span class="mono">NETMON_SMTP_PASSWORD</span>.</div>
-
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:16px"><input type="checkbox" name="telegram_enabled" {{ 'checked' if a.telegram_enabled }}> <b>Telegram</b></label>
-    <label>Chat ID (pribadi / grup)</label><input name="telegram_chat_id" value="{{ a.telegram_chat_id }}" placeholder="-1001234567890">
-    <div class="muted" style="font-size:12px">Token bot diambil dari <span class="mono">NETMON_TELEGRAM_TOKEN</span>.</div>
-
-    <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:16px"><input type="checkbox" name="webhook_enabled" {{ 'checked' if a.webhook_enabled }}> <b>Webhook</b> (Slack / Discord / Teams / SIEM)</label>
-    <label>URL webhook</label><input name="webhook_url" value="{{ a.webhook_url }}">
-
-    <div style="margin-top:14px"><button class="btn">Simpan</button></div>
+    <div class="panel-foot"><span></span><button class="btn">{{ icon('check') }}Simpan pengaturan notifikasi</button></div>
   </form>
 </div>
 
-<div class="grid g2" style="margin-top:16px">
-  <div class="card">
-    <h2>Log notifikasi</h2>
-    <form method="post" style="margin-bottom:10px"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="test_alert"><button class="btn ghost sm">Kirim notifikasi uji</button></form>
-    <table>{% for l in alert_log %}<tr><td class="mono">{{ l.sent_at|dt }}</td><td>{{ l.channel }}</td><td>{{ st('success' if l.success else 'failed') }}</td><td style="font-size:12px" class="muted">{{ l.error or l.message }}</td></tr>
-    {% else %}<tr><td class="muted">Belum ada notifikasi terkirim.</td></tr>{% endfor %}</table>
-  </div>
-  <form method="post" class="card">
+<div class="cols gap-top">
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Riwayat notifikasi</h2><p>15 pengiriman terakhir. Kirim pesan uji untuk memastikan kanal berfungsi.</p></div>
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="test_alert"><button class="btn ghost sm">{{ icon('send') }}Kirim notifikasi uji</button></form>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Waktu</th><th>Kanal</th><th>Hasil</th><th>Keterangan</th></tr></thead>
+      <tbody>
+      {% for l in alert_log %}<tr><td class="nowrap">{{ l.sent_at|dt }}</td><td>{{ l.channel }}</td><td>{{ st('success' if l.success else 'failed') }}</td><td class="muted small">{{ l.error or l.message }}</td></tr>
+      {% else %}<tr><td colspan="4"><div class="empty">{{ icon('bell') }}<b>Belum ada notifikasi terkirim</b><span>Aktifkan satu kanal di atas, lalu tekan Kirim notifikasi uji.</span></div></td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  <form method="post" class="panel">
     <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="password">
-    <h2>Ganti password</h2>
-    <label>Password lama</label><input type="password" name="old_password" required>
-    <label>Password baru (min. 10 karakter)</label><input type="password" name="new_password" required minlength="10">
-    <div style="margin-top:14px"><button class="btn">Ganti password</button></div>
+    <div class="panel-head"><div><h2>Ganti password</h2><p>Untuk akun {{ current_user }}.</p></div></div>
+    <div class="panel-body">
+      <div class="field"><label for="p-old">Password saat ini</label><input id="p-old" type="password" name="old_password" required autocomplete="current-password"></div>
+      <div class="field"><label for="p-new">Password baru</label><input id="p-new" type="password" name="new_password" required minlength="10" autocomplete="new-password"><div class="hint">Minimal 10 karakter.</div></div>
+    </div>
+    <div class="panel-foot"><span></span><button class="btn">{{ icon('key') }}Ganti password</button></div>
   </form>
 </div>
+
+<section class="panel gap-top" id="basis-data">
+  <div class="panel-head">
+    <div><h2>Basis data</h2><p>Semua hasil scan, anomali, dan inventaris disimpan di satu file SQLite di server ini.</p></div>
+    <form method="post" action="{{ url_for('main.db_backup') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn ghost sm" data-noload>{{ icon('download') }}Unduh cadangan</button></form>
+  </div>
+  <div class="panel-body">
+    <dl class="dbstats" style="margin:0">
+      {% for t, l in [('scans','Scan'),('hosts','Catatan perangkat'),('ports','Catatan port'),('anomalies','Anomali'),('assets','Aset'),('alert_log','Notifikasi')] %}
+      <div><dt>{{ l }}</dt><dd>{{ dbinfo.counts[t] }}</dd></div>
+      {% endfor %}
+    </dl>
+    <div class="dbfile">
+      <span>Ukuran <b>{{ dbinfo.size_bytes|filesize }}</b></span>
+      {% if dbinfo.first_scan %}<span>Data sejak <b>{{ dbinfo.first_scan|dt }}</b></span>{% endif %}
+      <span>Riwayat disimpan <b>{{ s.retention_days }} hari</b></span>
+      <span>Lokasi <b class="mono">{{ dbinfo.path }}</b></span>
+    </div>
+    <p class="hint" style="margin-top:12px">File cadangan juga berisi hash password akun. Simpan di tempat yang aman.</p>
+  </div>
+</section>
 {% endblock %}

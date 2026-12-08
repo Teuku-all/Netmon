@@ -1,39 +1,68 @@
-<!doctype html>
+{% from "_macros.html" import icon %}
+{% macro theme_toggle(extra_class='') -%}
+<button type="button" class="theme-toggle {{ extra_class }}" data-theme-toggle aria-label="Aktifkan mode terang" title="Aktifkan mode terang">
+  <span class="theme-icons">{{ icon('sun') }}{{ icon('moon') }}</span>
+</button>
+{%- endmacro %}<!doctype html>
 <html lang="id">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="color-scheme" content="dark light"><meta name="theme-color" content="#08060b"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}NetMon{% endblock %} · NetMon</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<script>try{const t=localStorage.getItem('netmon-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='8') }}">
+<script>document.documentElement.classList.add('js');addEventListener('pagereveal',function(e){if(e.viewTransition)document.documentElement.classList.add('vt');});</script>
 {% block head %}{% endblock %}
 </head>
 <body>
 {% if current_user %}
+{% set ep = request.endpoint %}
+{% macro navlink(endpoint, label, ic, active_eps=None, count=None) -%}
+  <a href="{{ url_for(endpoint) }}" class="nav {{ 'active' if ep in (active_eps or [endpoint]) }}" {{ 'aria-current=page' if ep in (active_eps or [endpoint]) }}>
+    {{ icon(ic) }}<span>{{ label }}</span>{% if count %}<span class="count" title="{{ count }} anomali terbuka">{{ count }}</span>{% endif %}
+  </a>
+{%- endmacro %}
 <div class="layout">
-  <nav class="side">
-    <div class="brand">Net<span>Mon</span></div>
-    <div class="tag">Pemantauan jaringan berbasis Nmap</div>
-    {% set ep = request.endpoint %}
-    <a href="{{ url_for('main.dashboard') }}" class="{{ 'active' if ep=='main.dashboard' }}">Dashboard</a>
-    <a href="{{ url_for('main.anomalies') }}" class="{{ 'active' if ep=='main.anomalies' }}">Anomali {% if open_anomalies %}<span class="pill">{{ open_anomalies }}</span>{% endif %}</a>
-    <a href="{{ url_for('main.scans') }}" class="{{ 'active' if ep in ('main.scans','main.scan_detail') }}">Riwayat Scan</a>
-    <a href="{{ url_for('main.hosts') }}" class="{{ 'active' if ep=='main.hosts' }}">Host Aktif</a>
-    <a href="{{ url_for('main.assets') }}" class="{{ 'active' if ep=='main.assets' }}">Inventaris Aset</a>
-    <a href="{{ url_for('main.settings') }}" class="{{ 'active' if ep=='main.settings' }}">Pengaturan</a>
-    <form method="post" action="{{ url_for('main.logout') }}">
+  <aside class="side">
+    <div class="brand"><span class="brand-mark">{{ icon('network') }}</span>NetMon{{ theme_toggle() }}</div>
+    <div class="brand-sub">Pemantauan jaringan otomatis dengan Nmap</div>
+    <nav aria-label="Navigasi utama">
+      <div class="nav-group">
+        <div class="nav-group-title">Pantau</div>
+        {{ navlink('main.dashboard', 'Ringkasan', 'dashboard') }}
+        {{ navlink('main.anomalies', 'Anomali', 'alert', count=open_anomalies) }}
+        {{ navlink('main.hosts', 'Perangkat aktif', 'hosts') }}
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Data</div>
+        {{ navlink('main.scans', 'Riwayat scan', 'history', ['main.scans','main.scan_detail']) }}
+        {{ navlink('main.assets', 'Inventaris aset', 'assets') }}
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-title">Sistem</div>
+        {{ navlink('main.settings', 'Pengaturan', 'settings') }}
+      </div>
+    </nav>
+    <form class="side-foot" method="post" action="{{ url_for('main.logout') }}">
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
-      <div class="muted" style="font-size:12px;margin-bottom:6px">Masuk sebagai <b>{{ current_user }}</b></div>
-      <button class="btn ghost sm">Keluar</button>
+      <div class="user"><span class="avatar">{{ current_user[:1] }}</span><div><b>{{ current_user }}</b><span>Administrator</span></div></div>
+      <button class="btn sm" title="Keluar" aria-label="Keluar">{{ icon('logout') }}<span>Keluar</span></button>
     </form>
-  </nav>
-  <main>
-    {% if mock_mode %}<div class="banner">Mode simulasi aktif — data di bawah adalah data contoh, bukan hasil scan jaringan sungguhan.</div>{% endif %}
-    {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+  </aside>
+  <main id="main">
+    {% if mock_mode %}<div class="banner" role="note">{{ icon('flask') }}<div><b>Mode simulasi.</b> Data di aplikasi ini adalah contoh buatan, bukan hasil scan jaringan sungguhan.</div></div>{% endif %}
+    {% for cat, msg in get_flashed_messages(with_categories=true) %}
+      <div class="flash {{ cat }}" role="status">{{ icon({'ok':'check-circle','error':'x-circle'}.get(cat, 'alert')) }}<div>{{ msg }}</div></div>
+    {% endfor %}
     {% block content %}{% endblock %}
   </main>
 </div>
 {% else %}
   {% block bare %}{% endblock %}
+  {{ theme_toggle('auth-theme-toggle') }}
 {% endif %}
+<script src="{{ url_for('static', filename='app.js', v='7') }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

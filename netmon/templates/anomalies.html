@@ -1,47 +1,91 @@
-{% extends "base.html" %}{% from "_macros.html" import sev, st %}
+{% extends "base.html" %}{% from "_macros.html" import sev as sevbadge, st, icon, page_head, sev_label %}
 {% block title %}Anomali{% endblock %}
 {% block content %}
-<h1>Anomali jaringan</h1>
-<div class="sub">Tandai anomali sebagai <i>ditangani</i> saat sedang diselidiki dan <i>selesai</i> setelah tindakan diambil.</div>
+{% call page_head('Anomali jaringan', 'Hal-hal tidak biasa yang ditemukan saat scan: perangkat asing, port baru, layanan yang berubah, atau host yang mati. Tandai setiap anomali agar tim tahu mana yang sudah ditangani.') %}
+  <a class="btn ghost" href="{{ url_for('main.anomalies_csv', status=status, severity=sev, q=q) }}">{{ icon('download') }}Ekspor CSV</a>
+{% endcall %}
 
-<form class="toolbar" method="get">
-  <select name="status">
+<div class="flow" style="margin:-8px 0 18px" aria-label="Alur penanganan">
+  <span>Alur penanganan:</span>
+  <span class="st st-open">Terbuka</span>{{ icon('chevron') }}
+  <span class="st st-acknowledged">Ditangani</span><span class="muted">(sedang diselidiki)</span>{{ icon('chevron') }}
+  <span class="st st-resolved">Selesai</span><span class="muted">(sudah diperbaiki)</span>
+</div>
+
+<form class="toolbar" method="get" style="margin-bottom:14px">
+  <div class="seg" role="tablist" aria-label="Filter status">
     {% for v, l in [('open','Terbuka'),('acknowledged','Ditangani'),('resolved','Selesai'),('all','Semua')] %}
-    <option value="{{ v }}" {{ 'selected' if status==v }}>{{ l }}</option>{% endfor %}
+    <a href="{{ url_for('main.anomalies', status=v, severity=sev, q=q) }}" class="{{ 'on' if status==v }}" {{ 'aria-current=true' if status==v }}>{{ l }}{% if v=='open' and open_anomalies %} ({{ open_anomalies }}){% endif %}</a>
+    {% endfor %}
+  </div>
+  <input type="hidden" name="status" value="{{ status }}">
+  <label class="sr-only" for="f-sev">Tingkat</label>
+  <select id="f-sev" name="severity" onchange="this.form.submit()">
+    <option value="">Semua tingkat</option>
+    {% for s in severities|reverse %}<option value="{{ s }}" {{ 'selected' if sev==s }}>{{ sev_label(s) }}</option>{% endfor %}
   </select>
-  <select name="severity"><option value="">Semua tingkat</option>
-    {% for s in severities|reverse %}<option value="{{ s }}" {{ 'selected' if sev==s }}>{{ s }}</option>{% endfor %}
-  </select>
-  <input name="q" value="{{ q }}" placeholder="Cari IP / judul / tipe">
-  <button class="btn ghost">Filter</button>
-  <a class="btn ghost" href="{{ url_for('main.anomalies_csv', status=status, severity=sev, q=q) }}">Ekspor CSV</a>
+  <label class="sr-only" for="f-q">Cari</label>
+  <input id="f-q" class="grow" name="q" value="{{ q }}" placeholder="Cari IP, judul, atau tipe anomali">
+  <button class="btn ghost">{{ icon('search') }}Cari</button>
 </form>
 
-<form method="post" action="{{ url_for('main.anomalies_update') }}" class="card">
+<form method="post" action="{{ url_for('main.anomalies_update') }}" class="panel" id="bulk-form">
   <input type="hidden" name="csrf" value="{{ csrf_token }}">
-  <div class="toolbar">
-    <input name="note" placeholder="Catatan tindakan (opsional), mis. 'Port 23 dimatikan oleh tim IT'" style="flex:1;min-width:300px">
-    <button class="btn sm" name="action" value="ack">Tandai ditangani</button>
-    <button class="btn sm" name="action" value="resolve">Tandai selesai</button>
-    <button class="btn ghost sm" name="action" value="reopen">Buka kembali</button>
+  {% if rows %}
+  <div class="panel-head bulk">
+    <span class="count" id="sel-count">Pilih anomali</span>
+    <input name="note" class="grow" aria-label="Catatan tindakan" placeholder="Catatan tindakan (opsional), mis. port 23 sudah dimatikan oleh tim IT" style="flex:1;min-width:240px;width:auto">
+    <div class="toolbar">
+      <button class="btn sm" name="action" value="ack" disabled>Tandai ditangani</button>
+      <button class="btn sm" name="action" value="resolve" disabled>Tandai selesai</button>
+      <button class="btn ghost sm" name="action" value="reopen" disabled>Buka kembali</button>
+    </div>
   </div>
-  <table>
-    <tr><th><input type="checkbox" onclick="document.querySelectorAll('.ck').forEach(c=>c.checked=this.checked)"></th>
-      <th>Tingkat</th><th>Anomali</th><th>Tipe</th><th>Terlihat</th><th>Status</th></tr>
+  {% endif %}
+  <div class="table-wrap"><table>
+    <thead><tr>
+      <th style="width:44px"><input type="checkbox" id="ck-all" aria-label="Pilih semua"></th>
+      <th>Tingkat</th><th>Anomali</th><th>Terlihat</th><th>Status</th></tr></thead>
+    <tbody>
     {% for a in rows %}
     <tr>
-      <td><input type="checkbox" class="ck" name="ids" value="{{ a.id }}"></td>
-      <td>{{ sev(a.severity) }}</td>
-      <td><b>{{ a.title }}</b>
-        <div class="muted" style="font-size:12px">{{ a.detail }}</div>
-        {% if a.note or a.handled_by %}<div style="font-size:12px;margin-top:4px">📝 {{ a.note or '' }} <span class="muted">— {{ a.handled_by }}, {{ a.handled_at|dt }}</span></div>{% endif %}
+      <td><input type="checkbox" class="ck" name="ids" value="{{ a.id }}" aria-label="Pilih {{ a.title }}"></td>
+      <td>{{ sevbadge(a.severity) }}</td>
+      <td style="min-width:320px"><b style="font-weight:500">{{ a.title }}</b>
+        <div class="sub">{{ a.detail }}</div>
+        <div class="sub"><span class="mono">{{ a.type }}</span>{% if a.scan_id %} · ditemukan di <a href="{{ url_for('main.scan_detail', scan_id=a.scan_id) }}">scan #{{ a.scan_id }}</a>{% endif %}</div>
+        {% if a.note or a.handled_by %}<div class="callout" style="margin-top:8px;padding:8px 10px;font-size:13px">{{ icon('check') }}<div>{{ a.note or 'Tanpa catatan' }} <span class="muted">— {{ a.handled_by }}, {{ a.handled_at|dt }}</span></div></div>{% endif %}
       </td>
-      <td class="mono">{{ a.type }}</td>
-      <td class="mono" style="white-space:nowrap">{{ a.first_seen|dt }}{% if a.occurrences>1 %}<br><span class="muted">s.d. {{ a.last_seen|dt }} (×{{ a.occurrences }})</span>{% endif %}
-        {% if a.scan_id %}<br><a href="{{ url_for('main.scan_detail', scan_id=a.scan_id) }}">scan #{{ a.scan_id }}</a>{% endif %}</td>
+      <td class="nowrap"><span title="{{ a.last_seen|dt }}">{{ a.last_seen|ago }}</span>
+        <div class="sub">pertama {{ a.first_seen|dt }}{% if a.occurrences > 1 %}<br>muncul {{ a.occurrences }}×{% endif %}</div></td>
       <td>{{ st(a.status) }}</td>
     </tr>
-    {% else %}<tr><td colspan="6" class="muted">Tidak ada anomali yang cocok dengan filter.</td></tr>{% endfor %}
-  </table>
+    {% else %}
+    <tr><td colspan="5">
+      <div class="empty">{{ icon('check-circle') }}
+        {% if q or sev %}<b>Tidak ada anomali yang cocok</b><span>Coba ubah filter atau kata kunci pencarian.</span>
+        {% elif status == 'open' %}<b>Tidak ada anomali terbuka</b><span>Jaringan dalam kondisi normal. Anomali baru akan muncul di sini.</span>
+        {% else %}<b>Belum ada anomali dengan status ini</b>{% endif %}
+      </div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
 </form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var all=document.getElementById('ck-all'), cks=[].slice.call(document.querySelectorAll('.ck')),
+      btns=document.querySelectorAll('#bulk-form button[name=action]'), lbl=document.getElementById('sel-count');
+  function upd(){
+    var n=cks.filter(function(c){return c.checked;}).length;
+    btns.forEach(function(b){b.disabled=!n;});
+    if(lbl){lbl.textContent=n?n+' dipilih':'Pilih anomali';lbl.classList.toggle('has',n>0);}
+    if(all){all.checked=n&&n===cks.length;all.indeterminate=n>0&&n<cks.length;}
+  }
+  if(all) all.addEventListener('change',function(){cks.forEach(function(c){c.checked=all.checked;});upd();});
+  cks.forEach(function(c){c.addEventListener('change',upd);});
+  upd();
+})();
+</script>
 {% endblock %}

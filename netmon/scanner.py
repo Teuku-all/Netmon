@@ -19,7 +19,7 @@ class ScanError(Exception):
 
 
 def validate_targets(targets):
-    """Target dipisah spasi/koma: IP, CIDR, rentang (192.168.1.1-50) atau hostname."""
+    """Terima beberapa target dipisah baris, spasi, atau koma: IP, CIDR, rentang, hostname."""
     items = [t for t in re.split(r"[\s,]+", targets.strip()) if t]
     if not items:
         raise ScanError("Target scan kosong.")

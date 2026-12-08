@@ -1,71 +1,224 @@
-{% extends "base.html" %}{% from "_macros.html" import sev, st %}
-{% block title %}Dashboard{% endblock %}
+{% extends "base.html" %}{% from "_macros.html" import sev, st, icon %}
+{% block title %}Ringkasan{% endblock %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:start">
-  <div>
-    <h1>Dashboard</h1>
-    <div class="sub"><span class="dot {{ 'busy' if running }}"></span>
-      {% if running %}Scan sedang berjalan…{% else %}Scan berikutnya {% if next_in is not none %}dalam <b id="countdown" data-s="{{ next_in }}">{{ next_in//60 }} menit</b>{% endif %} · interval {{ interval }} menit{% endif %}
-      · target <span class="mono">{{ targets }}</span></div>
-  </div>
-  <form method="post" action="{{ url_for('main.scan_now') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn" {{ 'disabled' if running }}>Scan sekarang</button></form>
-</div>
-
+{% macro spark(vals, color) -%}
+{%- if vals|length > 1 -%}
+{%- set mx, mn = vals|max, vals|min -%}{%- set rng = [mx - mn, mx * 0.6, 1]|max -%}{%- set n = vals|length - 1 -%}
+<svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true" style="--c:{{ color }}">
+<path class="a" d="M0,34 {% for v in vals %}L{{ 100*loop.index0/n }},{{ 30 - 26*(v-mn)/rng }} {% endfor %}L100,34Z"/>
+<path class="l" d="{% for v in vals %}{{ 'M' if loop.first else 'L' }}{{ 100*loop.index0/n }},{{ 30 - 26*(v-mn)/rng }} {% endfor %}"/></svg>
+{%- endif -%}
+{%- endmacro %}
 {% set total_open = sev_counts.values()|sum %}
-<div class="grid g4">
-  <div class="card stat"><div class="k">Host aktif</div><div class="v">{{ last_ok.host_count if last_ok else '–' }}</div><div class="s">scan terakhir {{ last_ok.finished_at|dt if last_ok else '-' }}</div></div>
-  <div class="card stat"><div class="k">Port terbuka</div><div class="v">{{ last_ok.open_port_count if last_ok else '–' }}</div><div class="s">di semua host</div></div>
-  <div class="card stat"><div class="k">Anomali terbuka</div><div class="v" style="color:{{ 'var(--critical)' if sev_counts.critical or sev_counts.high else 'inherit' }}">{{ total_open }}</div><div class="s">{{ sev_counts.critical }} kritis · {{ sev_counts.high }} tinggi</div></div>
-  <div class="card stat"><div class="k">Status scan terakhir</div><div class="v" style="font-size:20px;margin-top:10px">{{ st(last.status) if last else '–' }}</div><div class="s">{% if last and last.duration_sec %}durasi {{ '%.0f'|format(last.duration_sec) }} detik{% endif %}{% if last and last.error %}<span style="color:var(--critical)">{{ last.error[:80] }}</span>{% endif %}</div></div>
+{% set urgent = sev_counts.critical + sev_counts.high %}
+
+{# ---- Kalimat status utama: jawaban untuk "apakah jaringan saya aman sekarang?" ---- #}
+{% if not last_ok and not last %}
+  {% set tone, state, headline = 'idle', 'Menunggu scan pertama', 'Belum ada data jaringan' %}
+  {% set why = 'NetMon akan memindai target jaringan secara otomatis. Anda juga bisa memulai scan sekarang.' %}
+{% elif last and last.status == 'failed' %}
+  {% set tone, state, headline = 'high', 'Scan gagal', 'Scan terakhir gagal dijalankan' %}
+  {% set why = (last.error or 'Periksa target dan opsi Nmap di Pengaturan.')[:160] %}
+{% elif sev_counts.critical %}
+  {% set tone, state = 'critical', 'Perlu tindakan segera' %}
+  {% set headline = sev_counts.critical ~ ' masalah kritis terdeteksi di jaringan' %}
+  {% set why = 'Ada temuan yang berisiko tinggi, misalnya port backdoor atau aset penting yang mati. Tangani ini lebih dulu.' %}
+{% elif sev_counts.high %}
+  {% set tone, state = 'high', 'Perlu ditinjau' %}
+  {% set headline = sev_counts.high ~ ' anomali prioritas tinggi menunggu ditinjau' %}
+  {% set why = 'Tidak ada yang kritis, tetapi ada perubahan yang tidak biasa di jaringan. Tinjau daftar di bawah dan tandai yang sudah ditangani.' %}
+{% elif total_open %}
+  {% set tone, state = 'medium', 'Stabil' %}
+  {% set headline = 'Jaringan stabil, ada ' ~ total_open ~ ' catatan kecil' %}
+  {% set why = 'Tidak ada masalah serius. Catatan berikut bisa ditinjau saat sempat.' %}
+{% else %}
+  {% set tone, state, headline = 'ok', 'Aman', 'Jaringan dalam kondisi normal' %}
+  {% set why = 'Tidak ada anomali terbuka. Semua perangkat dan port sesuai dengan scan sebelumnya.' %}
+{% endif %}
+
+<section class="health t-{{ tone }}" aria-live="polite">
+  <span class="scanline" aria-hidden="true"></span>
+  <div>
+    <span class="health-state">{{ icon({'ok':'check-circle','idle':'clock','medium':'info'}.get(tone, 'alert')) }}{{ state }}</span>
+    <h1>{{ headline }}</h1>
+    <p class="why">{{ why }}</p>
+    <div class="meta">
+      <span title="Target scan">{{ icon('target') }}<span class="mono">{{ targets or 'target belum diatur' }}</span></span>
+      <span>{{ icon('clock') }}Setiap {{ interval }} menit</span>
+      {% if last_ok %}<span title="{{ last_ok.finished_at|dt }}">{{ icon('history') }}Scan terakhir {{ last_ok.finished_at|ago }}</span>{% endif %}
+    </div>
+  </div>
+  <div class="next">
+    {% set total_s = (interval|int) * 60 %}
+    {% set left = next_in if next_in is not none else 0 %}
+    {% set C = 326.73 %}
+    <div class="ring {{ 'busy' if running }}" role="img" aria-label="{{ 'Scan sedang berjalan' if running else 'Waktu menuju scan berikutnya' }}">
+      <div class="radar" aria-hidden="true" data-blips="{{ last_ok.host_count if last_ok else 0 }}"></div>
+      <svg viewBox="0 0 112 112"><circle class="track" cx="56" cy="56" r="52"/>
+        <circle class="prog" id="ring-prog" cx="56" cy="56" r="52" stroke-dasharray="{{ C }}" stroke-dashoffset="{{ 0 if running else (C * (left / (total_s or 1)) if next_in is not none else C) }}" data-total="{{ total_s }}"/></svg>
+      <div class="label">
+        {% if running %}<b>…</b><span>sedang scan</span>
+        {% elif next_in is not none %}<b id="countdown" data-s="{{ next_in }}">{{ '%d:%02d'|format(next_in//60, next_in%60) }}</b><span>scan berikutnya</span>
+        {% else %}<b>—</b><span>jadwal nonaktif</span>{% endif %}
+      </div>
+    </div>
+    <form method="post" action="{{ url_for('main.scan_now') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="btn" {{ 'disabled' if running }}>{{ icon('scan') }}{{ 'Sedang memindai…' if running else 'Scan sekarang' }}</button></form>
+    <p class="scan-feedback" role="status" aria-live="polite">{% if running %}Sedang memeriksa perangkat dan port. Hasil akan tersimpan otomatis setelah scan selesai.{% else %}Pemindaian jaringan dapat memerlukan beberapa menit.{% endif %}</p>
+  </div>
+</section>
+
+{# ---- Angka ringkas, masing-masing mengarah ke halaman rinciannya ---- #}
+<div class="metrics gap-top">
+  <a class="metric" href="{{ url_for('main.hosts') }}">
+    <div class="k">{{ icon('hosts') }}Perangkat aktif</div>
+    <div class="v">{{ last_ok.host_count if last_ok else '–' }}</div>
+    <div class="s">merespons di scan terakhir</div>
+    {{ spark(trend|map(attribute='host_count')|list, 'var(--accent)') }}
+  </a>
+  <a class="metric" href="{{ url_for('main.hosts') }}">
+    <div class="k">{{ icon('port') }}Port terbuka</div>
+    <div class="v">{{ last_ok.open_port_count if last_ok else '–' }}</div>
+    <div class="s">total di semua perangkat</div>
+    {{ spark(trend|map(attribute='open_port_count')|list, 'var(--info)') }}
+  </a>
+  <a class="metric" href="{{ url_for('main.anomalies') }}">
+    <div class="k">{{ icon('alert') }}Anomali terbuka</div>
+    <div class="v {{ 'alert' if urgent }}">{{ total_open }}</div>
+    <div class="s">{% if total_open %}{{ sev_counts.critical }} kritis, {{ sev_counts.high }} tinggi{% else %}belum ada yang perlu ditangani{% endif %}</div>
+    {{ spark(trend|map(attribute='anomaly_count')|map('int')|list, 'var(--high)') }}
+  </a>
+  <a class="metric" href="{{ url_for('main.scan_detail', scan_id=last.id) if last else url_for('main.scans') }}">
+    <div class="k">{{ icon('history') }}Scan terakhir</div>
+    <div class="v">{{ last.started_at|ago if last else '–' }}</div>
+    <div class="s">{% if last %}{{ st(last.status) }} · {{ 'manual' if last.trigger=='manual' else 'terjadwal' }}{% else %}belum ada{% endif %}</div>
+    {% if recent|length > 1 %}<svg class="spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true">{% set rs = recent[:12]|reverse|list %}{% for r in rs %}<rect x="{{ 100*loop.index0/rs|length + 1 }}" y="{{ 8 if r.status=='success' else 2 }}" width="{{ 100/rs|length - 2.5 }}" height="{{ 26 if r.status=='success' else 32 }}" rx="1.5" fill="{{ 'var(--ok)' if r.status=='success' else ('var(--critical)' if r.status=='failed' else 'var(--medium)') }}" opacity="{{ 0.55 if r.status=='success' else 0.9 }}"/>{% endfor %}</svg>{% endif %}
+  </a>
 </div>
 
-<div class="grid g2" style="margin-top:16px">
-  <div class="card chart">
-    <h2>Tren 24 jam terakhir</h2>
+<div class="cols gap-top">
+  {# ---- Yang perlu ditindaklanjuti ---- #}
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Perlu ditindaklanjuti</h2><p>Diurutkan dari yang paling serius</p></div>
+      {% if latest_anoms %}<a class="btn ghost sm" href="{{ url_for('main.anomalies') }}">Kelola semua anomali</a>{% endif %}
+    </div>
+    {% if latest_anoms %}
+    <ul class="issues">
+      {% for a in latest_anoms %}
+      <li class="issue">
+        {{ sev(a.severity) }}
+        <div><div class="t">{{ a.title }}</div><div class="d">{{ a.detail }}</div></div>
+        <div class="when" title="Pertama terlihat {{ a.first_seen|dt }}"><b>{{ a.last_seen|ago }}</b>{% if a.occurrences > 1 %}muncul {{ a.occurrences }}×{% else %}pertama kali{% endif %}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    {% if last_ok %}<div class="empty">{{ icon('check-circle') }}<b>Tidak ada yang perlu ditindaklanjuti</b><span>Anomali baru akan muncul di sini setelah scan berikutnya.</span></div>
+    {% else %}<div class="empty">{{ icon('clock') }}<b>Belum ada hasil scan</b><span>Setelah scan pertama selesai, temuan yang perlu ditangani akan muncul di sini.</span></div>{% endif %}
+    {% endif %}
+  </section>
+
+  <div class="stack">
+    {# ---- Langkah awal, hanya tampil selama belum lengkap ---- #}
+    {% set done = setup.values()|select|list|length %}
+    {% if done < 4 %}
+    <section class="panel">
+      <div class="panel-head"><div><h2>Mulai di sini</h2><p>{{ done }} dari 4 langkah selesai</p></div><span class="tag">{{ (done*25) }}%</span></div>
+      <div class="panel-body">
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="4" aria-valuenow="{{ done }}" aria-label="Kemajuan langkah awal"><i style="width:{{ done*25 }}%"></i></div>
+        <ol class="steps">
+          <li class="{{ 'done' if setup.targets }}"><span class="n">{{ icon('check') if setup.targets else 1 }}</span>
+            <div><div class="t">Tentukan jaringan yang dipantau</div><div class="d">Isi alamat IP atau subnet di <a href="{{ url_for('main.settings') }}">Pengaturan</a>.</div></div></li>
+          <li class="{{ 'done' if setup.first_scan }}"><span class="n">{{ icon('check') if setup.first_scan else 2 }}</span>
+            <div><div class="t">Jalankan scan pertama</div><div class="d">Otomatis berjalan, atau tekan Scan sekarang.</div></div></li>
+          <li class="{{ 'done' if setup.baseline }}"><span class="n">{{ icon('check') if setup.baseline else 3 }}</span>
+            <div><div class="t">Catat perangkat yang sah</div><div class="d">Jadikan hasil scan sebagai acuan di <a href="{{ url_for('main.assets') }}">Inventaris aset</a>, agar perangkat asing langsung terdeteksi.</div></div></li>
+          <li class="{{ 'done' if setup.alerts }}"><span class="n">{{ icon('check') if setup.alerts else 4 }}</span>
+            <div><div class="t">Aktifkan notifikasi</div><div class="d">Kirim peringatan lewat email, Telegram, atau webhook di <a href="{{ url_for('main.settings') }}#notifikasi">Pengaturan</a>.</div></div></li>
+        </ol>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>Anomali terbuka per tingkat</h2></div></div>
+      <div class="panel-body">
+        {% set maxc = [sev_counts.values()|max, 1]|max %}
+        <div class="dist">
+          {% for s, l in [('critical','Kritis'),('high','Tinggi'),('medium','Sedang'),('low','Rendah'),('info','Info')] %}
+          <a class="dist-row {{ 'zero' if not sev_counts[s] }}" href="{{ url_for('main.anomalies', severity=s) }}" style="--c:var(--{{ s }})">
+            <span>{{ l }}</span><span class="bar"><i style="width:{{ (100 * sev_counts[s] / maxc)|round(1) }}%"></i></span><b>{{ sev_counts[s] }}</b>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="cols gap-top">
+  <section class="panel chart">
+    <div class="panel-head"><div><h2>Tren 24 jam terakhir</h2><p>Port terbuka dan perangkat aktif per scan</p></div></div>
+    <div class="panel-body">
     {% if trend|length > 1 %}
-      {% set W, H, P = 600, 170, 24 %}
+      {% set W, H, PL, PR, PT, PB = 640, 200, 30, 8, 10, 24 %}
       {% set maxv = [trend|map(attribute='open_port_count')|max, trend|map(attribute='host_count')|max, 1]|max %}
       {% set n = trend|length - 1 %}
-      <svg viewBox="0 0 {{ W }} {{ H }}" preserveAspectRatio="none">
-        {% for g in range(5) %}{% set y = P + (H-2*P)*g/4 %}<line x1="{{ P }}" x2="{{ W-P }}" y1="{{ y }}" y2="{{ y }}" stroke="#26313d"/><text x="2" y="{{ y+4 }}" fill="#8a99a8" font-size="10">{{ (maxv*(4-g)/4)|round|int }}</text>{% endfor %}
-        {% for key, color in [('open_port_count','#3fb6a8'),('host_count','#6e9fd8')] %}
-        <polyline fill="none" stroke="{{ color }}" stroke-width="2" points="{% for r in trend %}{{ P + (W-2*P)*loop.index0/n }},{{ H-P - (H-2*P)*r[key]/maxv }} {% endfor %}"/>
-        {% endfor %}
-        {% for r in trend %}{% if r.anomaly_count %}<circle cx="{{ P + (W-2*P)*loop.index0/n }}" cy="{{ H-P - (H-2*P)*r.open_port_count/maxv }}" r="4" fill="#f0883e"><title>Scan #{{ r.id }}: {{ r.anomaly_count }} anomali</title></circle>{% endif %}{% endfor %}
+      {% set iw, ih = W - PL - PR, H - PT - PB %}
+      <svg viewBox="0 0 {{ W }} {{ H }}" preserveAspectRatio="none" role="img" aria-label="Grafik jumlah port terbuka dan perangkat aktif per scan">
+        <defs><linearGradient id="gradA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BF40FA" stop-opacity=".32"/><stop offset="1" stop-color="#4928C2" stop-opacity="0"/></linearGradient></defs>
+        <g class="grid">{% for g in range(5) %}{% set y = PT + ih*g/4 %}<line x1="{{ PL }}" x2="{{ W-PR }}" y1="{{ y }}" y2="{{ y }}"/><text x="{{ PL-8 }}" y="{{ y+4 }}" text-anchor="end">{{ (maxv*(4-g)/4)|round|int }}</text>{% endfor %}</g>
+        <path class="area" d="M{{ PL }},{{ PT+ih }} {% for r in trend %}L{{ PL + iw*loop.index0/n }},{{ PT+ih - ih*r.open_port_count/maxv }} {% endfor %}L{{ PL+iw }},{{ PT+ih }}Z"/>
+        <polyline class="s-b" fill="none" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" points="{% for r in trend %}{{ PL + iw*loop.index0/n }},{{ PT+ih - ih*r.host_count/maxv }} {% endfor %}"/>
+        <polyline class="s-a" fill="none" stroke-width="2" vector-effect="non-scaling-stroke" points="{% for r in trend %}{{ PL + iw*loop.index0/n }},{{ PT+ih - ih*r.open_port_count/maxv }} {% endfor %}"/>
+        {% for r in trend %}{% if r.anomaly_count %}<circle class="mark" cx="{{ PL + iw*loop.index0/n }}" cy="{{ PT+ih - ih*r.open_port_count/maxv }}" r="4.5"><title>Scan #{{ r.id }} ({{ r.started_at|dt }}): {{ r.anomaly_count }} anomali</title></circle>{% endif %}{% endfor %}
+        <text x="{{ PL }}" y="{{ H-6 }}">{{ trend[0].started_at|dt }}</text><text x="{{ W-PR }}" y="{{ H-6 }}" text-anchor="end">{{ trend[-1].started_at|dt }}</text>
       </svg>
-      <div class="sevlegend"><span style="color:#3fb6a8">━ port terbuka</span><span style="color:#6e9fd8">━ host aktif</span><span style="color:#f0883e">● scan dengan anomali</span></div>
-    {% else %}<p class="muted">Grafik muncul setelah minimal 2 scan berhasil.</p>{% endif %}
-  </div>
-  <div class="card">
-    <h2>Anomali terbuka per tingkat</h2>
-    <div class="sevbar">{% for s in ['critical','high','medium','low','info'] %}{% if sev_counts[s] %}<div style="flex:{{ sev_counts[s] }};background:var(--{{ s }})"></div>{% endif %}{% endfor %}</div>
-    <div class="sevlegend">{% for s in ['critical','high','medium','low','info'] %}<span>{{ sev(s) }} <b>{{ sev_counts[s] }}</b></span>{% endfor %}</div>
-    <p class="muted" style="font-size:12px;margin-top:14px">Notifikasi dikirim untuk anomali baru dengan tingkat ≥ ambang di Pengaturan. Anomali yang sama tidak dikirim ulang selama masih terbuka.</p>
-  </div>
-</div>
+      <div class="legend">
+        <span><i style="--c:var(--chart-a)"></i>Port terbuka</span>
+        <span><i style="--c:var(--chart-b)"></i>Perangkat aktif</span>
+        <span><i class="dot" style="--c:var(--chart-mark)"></i>Scan yang menemukan anomali</span>
+      </div>
+    {% else %}
+      <div class="empty">{{ icon('history') }}<b>Grafik belum tersedia</b><span>Grafik muncul setelah minimal 2 scan berhasil.</span></div>
+    {% endif %}
+    </div>
+  </section>
 
-<div class="card" style="margin-top:16px">
-  <div style="display:flex;justify-content:space-between"><h2>Perlu ditindaklanjuti</h2><a href="{{ url_for('main.anomalies') }}">Lihat semua →</a></div>
-  <table><tr><th>Tingkat</th><th>Anomali</th><th>Pertama terlihat</th><th>Terakhir</th></tr>
-  {% for a in latest_anoms %}<tr><td>{{ sev(a.severity) }}</td><td><b>{{ a.title }}</b><div class="muted" style="font-size:12px">{{ a.detail }}</div></td><td class="mono">{{ a.first_seen|dt }}</td><td class="mono">{{ a.last_seen|dt }}{% if a.occurrences>1 %} <span class="muted">(×{{ a.occurrences }})</span>{% endif %}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">Tidak ada anomali terbuka. Jaringan dalam kondisi normal.</td></tr>{% endfor %}
-  </table>
-</div>
-
-<div class="card" style="margin-top:16px">
-  <h2>Scan terbaru</h2>
-  <table><tr><th>#</th><th>Waktu</th><th>Pemicu</th><th>Status</th><th>Host</th><th>Port</th><th>Anomali</th></tr>
-  {% for s in recent %}<tr><td><a href="{{ url_for('main.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td><td class="mono">{{ s.started_at|dt }}</td><td>{{ 'manual' if s.trigger=='manual' else 'terjadwal' }}</td><td>{{ st(s.status) }}</td><td>{{ s.host_count }}</td><td>{{ s.open_port_count }}</td><td>{{ s.anomaly_count or '' }}</td></tr>
-  {% else %}<tr><td colspan="7" class="muted">Belum ada scan.</td></tr>{% endfor %}
-  </table>
+  <section class="panel">
+    <div class="panel-head"><div><h2>Scan terbaru</h2></div><a class="btn ghost sm" href="{{ url_for('main.scans') }}">Lihat riwayat</a></div>
+    {% if recent %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Waktu</th><th>Status</th><th class="num">Perangkat</th><th class="num">Anomali</th></tr></thead>
+      <tbody>
+      {% for s in recent[:7] %}<tr>
+        <td><a href="{{ url_for('main.scan_detail', scan_id=s.id) }}">{{ s.started_at|dt }}</a><div class="sub">{{ 'Manual' if s.trigger=='manual' else 'Terjadwal' }}</div></td>
+        <td>{{ st(s.status) }}</td><td class="num">{{ s.host_count }}</td>
+        <td class="num">{% if s.anomaly_count %}<b style="color:var(--high)">{{ s.anomaly_count }}</b>{% else %}<span class="muted">0</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}
+    <div class="empty">{{ icon('scan') }}<b>Belum ada scan</b><span>Scan pertama akan berjalan otomatis.</span></div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
 (function(){
-  var el=document.getElementById('countdown'), wasRunning={{ 'true' if running else 'false' }};
-  if(el){var s=+el.dataset.s;setInterval(function(){s=Math.max(0,s-1);el.textContent=Math.floor(s/60)+' mnt '+(s%60)+' dtk';},1000);}
-  setInterval(function(){fetch('{{ url_for("main.api_status") }}').then(r=>r.json()).then(function(d){
+  var el=document.getElementById('countdown'), prog=document.getElementById('ring-prog'),
+      wasRunning={{ 'true' if running else 'false' }};
+  if(el){
+    var s=+el.dataset.s, total=+(prog&&prog.dataset.total)||1, C=326.73;
+    var tick=function(){
+      el.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+      if(prog) prog.style.strokeDashoffset=C*(s/total);
+    };
+    setInterval(function(){s=Math.max(0,s-1);tick();},1000);
+  }
+  setInterval(function(){fetch('{{ url_for("main.api_status") }}').then(function(r){return r.json();}).then(function(d){
     if(d.running!==wasRunning){location.reload();}
   }).catch(function(){});},10000);
 })();

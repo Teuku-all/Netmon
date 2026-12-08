@@ -30,6 +30,7 @@ NetMon adalah aplikasi web yang **memindai jaringan dengan Nmap secara otomatis 
 | `NEW_HOST` | Host baru (saat inventaris aset belum diisi) | medium |
 | `MAC_CHANGE` / `MAC_MISMATCH` | MAC address berubah atau tidak cocok dengan inventaris (indikasi konflik IP / ARP spoofing) | high |
 | `DUPLICATE_MAC` | Satu MAC dipakai beberapa IP | medium |
+| `HOST_ANOMALY` | Minimal dua jenis pemeriksaan berbeda memberi sinyal pada host yang sama; detail pemeriksaan dicantumkan agar dapat ditinjau | high / critical jika melibatkan port mencurigakan |
 | `HOST_COUNT_SPIKE` | Jumlah host naik/turun drastis dibanding rata-rata 6 scan terakhir | medium |
 | `SCAN_FAILED` | Scan gagal dijalankan (nmap error, timeout) | high |
 
@@ -65,9 +66,35 @@ NETMON_MOCK=1 NETMON_ADMIN_PASSWORD=demo-password-123 python run.py
 
 Mode ini membuat data scan contoh yang kadang berisi perangkat asing, port backdoor, host mati, dan lain-lain, sehingga seluruh fitur bisa dicoba.
 
+Agar dashboard langsung berisi riwayat (grafik tren, anomali, inventaris aset), isi database dengan data demo 24 jam lebih dulu:
+
+```bash
+NETMON_ADMIN_PASSWORD=demo-password-123 python run.py --seed-demo
+NETMON_MOCK=1 python run.py
+```
+
+## Basis data
+
+NetMon memakai **SQLite**: satu file `data/netmon.db` (lokasi folder bisa diubah dengan `NETMON_DATA_DIR` atau `data_dir` di `config.json`). Tidak perlu server database terpisah. Tabel dibuat otomatis saat aplikasi pertama kali dijalankan.
+
+| Tabel | Isi |
+|---|---|
+| `scans` | Satu baris per scan: waktu, status, target, opsi Nmap, ringkasan jumlah, XML mentah |
+| `hosts` | Perangkat yang ditemukan per scan (IP, MAC, vendor, hostname, OS) |
+| `ports` | Port per perangkat per scan (layanan, produk, versi) |
+| `anomalies` | Temuan anomali beserta status penanganan, petugas, dan catatan |
+| `assets` | Inventaris perangkat sah (baseline) dan port yang diizinkan |
+| `alert_log` | Riwayat pengiriman notifikasi |
+| `settings` | Pengaturan aplikasi (JSON) |
+| `users` | Akun administrator (password ter-hash) |
+
+- **Statistik & cadangan**: menu **Pengaturan → Basis data** menampilkan jumlah data dan ukuran file, serta tombol **Unduh cadangan** (salinan konsisten, aman diambil saat aplikasi berjalan).
+- **Data demo**: `python run.py --seed-demo [--hours 24] [--reset]`. Perintah ini menolak berjalan bila sudah ada data scan, kecuali dengan `--reset`, yang **menghapus** scan, anomali, aset, dan log notifikasi lebih dulu. Akun dan pengaturan tidak dihapus.
+- **Retensi**: scan yang lebih tua dari "Simpan riwayat selama (hari)" dihapus otomatis.
+
 ## Langkah setelah instalasi (disarankan)
 
-1. **Pengaturan → Scan & jadwal**: isi target jaringan (bisa beberapa subnet), cek opsi Nmap.
+1. **Pengaturan → Scan & jadwal**: isi satu atau beberapa target (satu per baris), lalu cek opsi Nmap. Target di jaringan berbeda tetap membutuhkan jalur yang bisa dirutekan dari server NetMon, misalnya lewat router atau VPN.
 2. Tunggu scan pertama selesai saat jaringan diyakini **bersih**.
 3. **Inventaris Aset → Jadikan scan terakhir sebagai baseline**. Setelah itu tinjau tiap aset: beri nama, penanggung jawab, tandai yang **kritis** (server, router, firewall), dan rapikan **port diizinkan**.
 4. **Pengaturan → Notifikasi**: aktifkan email/Telegram/webhook, lalu tekan **Kirim notifikasi uji**.
@@ -119,6 +146,7 @@ docker compose up -d --build
 ```bash
 python run.py --scan-once               # jalankan satu scan lalu keluar
 python run.py --reset-password admin    # atur ulang password
+python run.py --seed-demo               # isi database dengan riwayat scan contoh (24 jam)
 python -m unittest tests/test_netmon.py # jalankan pengujian
 ```
 
@@ -136,9 +164,10 @@ netmon/
 │   ├── alerts.py           # email, Telegram, webhook
 │   ├── db.py               # skema & akses SQLite
 │   ├── mock.py             # data simulasi
+│   ├── seed.py             # pengisi database dengan riwayat demo
 │   ├── views.py            # halaman web
 │   ├── templates/          # tampilan (Bahasa Indonesia)
-│   └── static/style.css
+│   └── static/             # style.css (tema gelap) & app.js (animasi, interaksi)
 ├── tests/test_netmon.py
 ├── deploy/ (systemd, contoh .env)
 ├── Dockerfile, docker-compose.yml

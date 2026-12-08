@@ -1,5 +1,6 @@
 """Lapisan database SQLite untuk NetMon."""
 import json
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -202,3 +203,30 @@ class Database:
     # ---------- assets ----------
     def assets_map(self):
         return {r["ip"]: dict(r) for r in self.query("SELECT * FROM assets")}
+
+    # ---------- pemeliharaan ----------
+    TABLES = ("scans", "hosts", "ports", "anomalies", "assets", "alert_log", "users")
+
+    def stats(self):
+        """Ringkasan isi database untuk halaman Pengaturan."""
+        counts = {t: self.query(f"SELECT COUNT(*) n FROM {t}", one=True)["n"] for t in self.TABLES}
+        span = self.query("SELECT MIN(started_at) first, MAX(started_at) last FROM scans", one=True)
+        size = 0
+        for suffix in ("", "-wal"):
+            try:
+                size += os.path.getsize(self.path + suffix)
+            except OSError:
+                pass
+        return {"counts": counts, "first_scan": span["first"], "last_scan": span["last"],
+                "size_bytes": size, "path": os.path.abspath(self.path)}
+
+    def backup_to(self, dest_path):
+        """Salinan database yang konsisten (aman walau aplikasi sedang menulis)."""
+        with self._lock:
+            src = sqlite3.connect(self.path, timeout=30)
+            dst = sqlite3.connect(dest_path)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+                src.close()

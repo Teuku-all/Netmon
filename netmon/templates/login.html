@@ -1,14 +1,37 @@
-{% extends "base.html" %}{% block title %}Masuk{% endblock %}
+{% extends "base.html" %}{% from "_macros.html" import icon %}
+{% block title %}Masuk{% endblock %}
 {% block bare %}
-<div class="login card">
-  <div class="brand" style="margin:0 0 4px">Net<span>Mon</span></div>
-  <div class="muted" style="margin-bottom:16px">Masuk untuk memantau jaringan</div>
-  {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
-  <form method="post">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <label>Username</label><input name="username" autofocus required>
-    <label>Password</label><input name="password" type="password" required>
-    <div style="margin-top:16px"><button class="btn" style="width:100%">Masuk</button></div>
-  </form>
+<div class="auth">
+  <section class="auth-intro">
+    <div>
+      <div class="brand"><span class="brand-mark">{{ icon('network') }}</span>NetMon</div>
+    </div>
+    <div>
+      <h1>Ketahui setiap perubahan di jaringan Anda.</h1>
+      <p class="lead">NetMon memindai jaringan secara berkala, membandingkan hasilnya, dan memberi tahu tim Anda saat ada yang tidak biasa.</p>
+      <ul class="auth-points">
+        <li><span class="ic">{{ icon('scan') }}</span><div><b>Scan otomatis</b><span>Nmap berjalan sesuai jadwal dan setiap hasilnya disimpan.</span></div></li>
+        <li><span class="ic">{{ icon('shield') }}</span><div><b>Deteksi anomali</b><span>Perangkat asing, port mencurigakan, layanan berubah, atau host mati.</span></div></li>
+        <li><span class="ic">{{ icon('bell') }}</span><div><b>Peringatan ke tim</b><span>Lewat email, Telegram, atau webhook, tanpa pesan berulang.</span></div></li>
+      </ul>
+    </div>
+    <div class="foot">Akses terbatas untuk administrator jaringan.</div>
+    <svg class="auth-topo" viewBox="0 0 200 200" fill="none" stroke="#c8b6ff" stroke-width="1" aria-hidden="true">
+      <circle cx="100" cy="100" r="96"/><circle cx="100" cy="100" r="66"/><circle cx="100" cy="100" r="36"/>
+      <path d="M100 4v192M4 100h192"/><path class="arm" d="M100 100 168 32" stroke-width="2"/>
+      <circle cx="140" cy="62" r="4" fill="#c8b6ff"/><circle cx="58" cy="128" r="4" fill="#c8b6ff"/><circle cx="126" cy="150" r="4" fill="#c8b6ff"/>
+    </svg>
+  </section>
+  <section class="auth-form">
+    <form method="post">
+      <h2>Masuk</h2>
+      <p class="lede">Gunakan akun administrator NetMon Anda.</p>
+      {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}" role="alert">{{ icon('x-circle' if cat == 'error' else 'info') }}<div>{{ msg }}</div></div>{% endfor %}
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <div class="field"><label for="u">Username</label><input id="u" name="username" autofocus required autocomplete="username"></div>
+      <div class="field"><label for="p">Password</label><input id="p" name="password" type="password" required autocomplete="current-password"></div>
+      <button class="btn lg">Masuk</button>
+    </form>
+  </section>
 </div>
 {% endblock %}

@@ -18,6 +18,13 @@ SUSPICIOUS_PORTS = {
     6666: "IRC/botnet", 6667: "IRC/botnet", 12345: "NetBus", 31337: "Back Orifice",
 }
 
+# Sinyal berbeda yang bisa digabung untuk menyimpulkan bahwa satu host perlu
+# ditinjau sebagai anomali. Satu sinyal saja tetap dicatat sebagai temuan biasa.
+HOST_INDICATORS = {
+    "UNKNOWN_DEVICE", "SUSPICIOUS_PORT", "POLICY_VIOLATION", "MAC_MISMATCH",
+    "MAC_CHANGE", "NEW_PORT", "SERVICE_CHANGE",
+}
+
 
 def _bump(sev, steps=1):
     names = list(SEVERITY_ORDER)
@@ -44,6 +51,28 @@ def parse_allowed(allowed):
         if port.isdigit():
             result.add((int(port), (proto or "tcp").lower()))
     return result
+
+
+def _add_correlated_host_findings(found):
+    """Tandai host bila minimal dua jenis pemeriksaan independen memberi sinyal."""
+    by_ip = {}
+    for item in found:
+        if item["ip"] and item["type"] in HOST_INDICATORS:
+            by_ip.setdefault(item["ip"], []).append(item)
+
+    for ip, indicators in by_ip.items():
+        kinds = {item["type"] for item in indicators}
+        if len(kinds) < 2:
+            continue
+        names = ", ".join(sorted(kinds))
+        evidence = " ".join(item["title"] + "." for item in indicators)
+        sev = "critical" if "SUSPICIOUS_PORT" in kinds else "high"
+        found.append({
+            "type": "HOST_ANOMALY", "severity": sev,
+            "title": f"Host menunjukkan beberapa indikator anomali: {ip}",
+            "detail": f"{len(kinds)} jenis pemeriksaan memberi sinyal ({names}). {evidence}",
+            "ip": ip, "port": None,
+        })
 
 
 def detect(current, previous, assets, history_host_counts=None, spike_pct=30):
@@ -107,6 +136,7 @@ def detect(current, previous, assets, history_host_counts=None, spike_pct=30):
                 f"penggantian perangkat, atau ARP spoofing.", ip=ip)
 
     if previous is None:
+        _add_correlated_host_findings(found)
         return found
 
     flagged = {(a["ip"], a["port"]) for a in found if a["port"] is not None}
@@ -186,4 +216,5 @@ def detect(current, previous, assets, history_host_counts=None, spike_pct=30):
             add("HOST_COUNT_SPIKE", "medium", f"Jumlah host {arah} drastis: {cur} (rata-rata {avg:.1f})",
                 f"Perubahan {abs(cur - avg) / avg * 100:.0f}% dibanding rata-rata "
                 f"{len(history_host_counts)} scan terakhir.")
+    _add_correlated_host_findings(found)
     return found

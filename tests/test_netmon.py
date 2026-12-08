@@ -128,5 +128,32 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(db.query("SELECT status FROM anomalies", one=True)["status"], "resolved")
 
 
+class DatabaseToolsTests(unittest.TestCase):
+    def test_seed_demo_stats_and_backup(self):
+        from netmon import alerts
+        from netmon.seed import SeedError, seed_demo
+        with tempfile.TemporaryDirectory() as d:
+            db = Database(os.path.join(d, "t.db"))
+            real_dispatch = alerts.dispatch
+            n = seed_demo(db, hours=6, interval_minutes=30, log=lambda *_: None)
+            self.assertIs(alerts.dispatch, real_dispatch)          # dipulihkan setelah pengisian
+            self.assertEqual(n, 12)
+            st = db.stats()
+            self.assertEqual(st["counts"]["scans"], 12)
+            self.assertEqual(st["counts"]["assets"], 8)
+            self.assertGreater(st["size_bytes"], 0)
+            # waktu dimundurkan: scan tersebar sekitar 6 jam, urut sesuai id
+            starts = [r["started_at"] for r in db.query("SELECT started_at FROM scans ORDER BY id")]
+            self.assertEqual(starts, sorted(starts))
+            self.assertLess(starts[0], starts[-1])
+            with self.assertRaises(SeedError):                     # tidak menimpa data tanpa --reset
+                seed_demo(db, hours=6, log=lambda *_: None)
+            self.assertEqual(seed_demo(db, hours=2, reset=True, log=lambda *_: None), 4)
+
+            dest = os.path.join(d, "backup.db")
+            db.backup_to(dest)
+            self.assertEqual(Database(dest).stats()["counts"]["scans"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,30 +1,58 @@
-{% extends "base.html" %}{% from "_macros.html" import sev, st, ports as portlist %}
+{% extends "base.html" %}{% from "_macros.html" import sev, st, ports as portlist, icon %}
 {% block title %}Scan #{{ scan.id }}{% endblock %}
 {% block content %}
-<h1>Scan #{{ scan.id }} {{ st(scan.status) }}</h1>
-<div class="sub">{{ scan.started_at|dt }} · {{ 'manual' if scan.trigger=='manual' else 'terjadwal' }} ·
-  target <span class="mono">{{ scan.targets }}</span> · opsi <span class="mono">{{ scan.nmap_args }}</span>
-  {% if scan.raw_xml %}· <a href="{{ url_for('main.scan_xml', scan_id=scan.id) }}">unduh XML Nmap</a>{% endif %}</div>
-{% if scan.error %}<div class="flash error">{{ scan.error }}</div>{% endif %}
+<a class="crumb" href="{{ url_for('main.scans') }}">{{ icon('back') }}Riwayat scan</a>
+<header class="page-head">
+  <div>
+    <h1>Scan #{{ scan.id }}</h1>
+    <p class="lede">{{ 'Dijalankan manual' if scan.trigger=='manual' else 'Scan terjadwal' }} pada {{ scan.started_at|dt }} ({{ scan.started_at|ago }}).</p>
+  </div>
+  {% if scan.raw_xml %}<div class="actions"><a class="btn ghost" href="{{ url_for('main.scan_xml', scan_id=scan.id) }}">{{ icon('download') }}Unduh XML Nmap</a></div>{% endif %}
+</header>
+
+{% if scan.error %}<div class="flash error">{{ icon('x-circle') }}<div><b>Scan gagal.</b> {{ scan.error }}</div></div>{% endif %}
+
+<section class="panel" style="margin-bottom:20px">
+  <dl class="kv" style="margin:0">
+    <div><dt>Status</dt><dd>{{ st(scan.status) }}</dd></div>
+    <div><dt>Perangkat aktif</dt><dd>{{ hosts|length }}</dd></div>
+    <div><dt>Anomali ditemukan</dt><dd>{{ anoms|length }}</dd></div>
+    <div><dt>Durasi</dt><dd>{{ '%.0f detik'|format(scan.duration_sec) if scan.duration_sec else '—' }}</dd></div>
+  </dl>
+  <div class="panel-foot" style="justify-content:flex-start;gap:6px 24px">
+    <span class="small"><span class="muted">Target</span> <span class="mono">{{ scan.targets }}</span></span>
+    <span class="small"><span class="muted">Opsi Nmap</span> <span class="mono">{{ scan.nmap_args }}</span></span>
+  </div>
+</section>
 
 {% if anoms %}
-<div class="card" style="margin-bottom:16px">
-  <h2>Anomali dari scan ini</h2>
-  <table>{% for a in anoms %}<tr><td style="width:90px">{{ sev(a.severity) }}</td><td><b>{{ a.title }}</b><div class="muted" style="font-size:12px">{{ a.detail }}</div></td><td>{{ st(a.status) }}</td></tr>{% endfor %}</table>
-</div>
+<section class="panel" style="margin-bottom:20px">
+  <div class="panel-head"><div><h2>Anomali dari scan ini</h2><p>Kelola penanganannya di halaman <a href="{{ url_for('main.anomalies', status='all') }}">Anomali</a>.</p></div></div>
+  <ul class="issues">
+    {% for a in anoms %}
+    <li class="issue">{{ sev(a.severity) }}<div><div class="t">{{ a.title }}</div><div class="d">{{ a.detail }}</div></div><div class="when">{{ st(a.status) }}</div></li>
+    {% endfor %}
+  </ul>
+</section>
 {% endif %}
 
-<div class="card">
-  <h2>{{ hosts|length }} host aktif</h2>
-  <table>
-    <tr><th>IP</th><th>Hostname</th><th>MAC / Vendor</th><th>Aset</th><th>Port terbuka</th></tr>
+<section class="panel">
+  <div class="panel-head"><div><h2>Perangkat yang ditemukan</h2><p>{{ hosts|length }} perangkat merespons pada scan ini.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Alamat IP</th><th>Nama perangkat</th><th>MAC / produsen</th><th>Inventaris</th><th>Port terbuka</th></tr></thead>
+    <tbody>
     {% for h in hosts %}{% set a = assets.get(h.ip) %}
     <tr>
-      <td class="mono">{{ h.ip }}</td><td>{{ h.hostname or '-' }}{% if h.os_guess %}<div class="muted" style="font-size:12px">{{ h.os_guess }}</div>{% endif %}</td>
-      <td class="mono">{{ h.mac or '-' }}<div class="muted" style="font-size:12px">{{ h.vendor or '' }}</div></td>
-      <td>{% if a %}{{ a.label or '✓' }}{% if a.critical %} <span class="sev sev-high">kritis</span>{% endif %}{% else %}<span style="color:var(--high)">tidak terdaftar</span>{% endif %}</td>
+      <td class="mono nowrap">{{ h.ip }}</td>
+      <td>{{ h.hostname or '—' }}{% if h.os_guess %}<div class="sub">{{ h.os_guess }}</div>{% endif %}</td>
+      <td><span class="mono">{{ h.mac or '—' }}</span><div class="sub">{{ h.vendor or '' }}</div></td>
+      <td class="nowrap">{% if a %}<span class="tag ok">{{ a.label or 'Terdaftar' }}</span>{% if a.critical %} <span class="tag crit">Kritis</span>{% endif %}{% else %}<span class="tag warn">Belum terdaftar</span>{% endif %}</td>
       <td>{{ portlist(ports.get(h.ip, [])|selectattr('state','equalto','open')|list) }}</td>
-    </tr>{% endfor %}
-  </table>
-</div>
+    </tr>
+    {% else %}
+    <tr><td colspan="5"><div class="empty">{{ icon('hosts') }}<b>Tidak ada perangkat</b><span>Scan ini tidak menemukan perangkat yang merespons.</span></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
 {% endblock %}

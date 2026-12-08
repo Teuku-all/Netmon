@@ -33,7 +33,8 @@ class ScanService:
         finally:
             self._lock.release()
 
-    def _run_scan(self, trigger):
+    def _run_scan(self, trigger, xml_text=None):
+        """xml_text: hasil Nmap yang sudah jadi (dipakai pengisi data demo); None = pindai sungguhan."""
         db = self.db
         targets = db.get_setting("targets", "")
         args = db.get_setting("nmap_args", "")
@@ -43,10 +44,10 @@ class ScanService:
             (now_iso(), "running", trigger, targets, args))
         log.info("Scan #%s dimulai (%s) target=%s", scan_id, trigger, targets)
         try:
-            if self.mock:
+            if xml_text is None and self.mock:
                 from .mock import generate_xml
                 xml_text = generate_xml()
-            else:
+            elif xml_text is None:
                 xml_text, _cmd = scanner.run_nmap(
                     targets, args, timeout_sec=int(db.get_setting("scan_timeout_sec", 1500)))
             hosts = scanner.parse_nmap_xml(xml_text)
@@ -73,7 +74,7 @@ class ScanService:
         found = anomaly.detect(current_snap, prev_snap, db.assets_map(), history,
                                spike_pct=int(db.get_setting("host_spike_pct", 30)))
         new = self._store_anomalies(scan_id, found)
-        self._auto_resolve(current_snap)
+        self._auto_resolve(current_snap, found)
 
         db.execute(
             "UPDATE scans SET status='success', finished_at=?, host_count=?, open_port_count=?, "
@@ -110,17 +111,21 @@ class ScanService:
             new.append({**a, "id": aid})
         return new
 
-    def _auto_resolve(self, current_snap):
+    def _auto_resolve(self, current_snap, current_anomalies=None):
         """Tutup otomatis anomali 'HOST_DOWN' jika host kembali, dan anomali port
         (port mencurigakan/pelanggaran kebijakan) jika port sudah tidak terbuka lagi."""
         rows = self.db.query("SELECT id, type, ip, port FROM anomalies WHERE status!='resolved' "
-                             "AND type IN ('HOST_DOWN','SUSPICIOUS_PORT','POLICY_VIOLATION','UNKNOWN_DEVICE','PORT_CLOSED')")
+                             "AND type IN ('HOST_DOWN','SUSPICIOUS_PORT','POLICY_VIOLATION','UNKNOWN_DEVICE','PORT_CLOSED','HOST_ANOMALY')")
         for r in rows:
             gone = False
             if r["type"] == "HOST_DOWN":
                 gone = r["ip"] in current_snap
             elif r["type"] == "UNKNOWN_DEVICE":
                 gone = r["ip"] in self.db.assets_map()
+            elif r["type"] == "HOST_ANOMALY":
+                gone = current_anomalies is not None and not any(
+                    a["type"] == "HOST_ANOMALY" and a["ip"] == r["ip"]
+                    for a in current_anomalies)
             elif r["type"] == "PORT_CLOSED":
                 ports = current_snap.get(r["ip"], {}).get("ports", {})
                 gone = any(k[0] == r["port"] for k in ports)   # port aktif kembali
@@ -144,7 +149,25 @@ class ScanService:
         self._wake.set()
 
     def trigger_now(self):
-        threading.Thread(target=self.run_scan, args=("manual",), daemon=True).start()
+        """Start a manual scan atomically; False means a scan is already active."""
+        if not self._lock.acquire(blocking=False):
+            return False
+
+        def worker():
+            try:
+                self._run_scan("manual")
+            except Exception:  # noqa: BLE001
+                log.exception("Kesalahan tak terduga saat scan manual")
+            finally:
+                self._lock.release()
+
+        thread = threading.Thread(target=worker, name="netmon-manual-scan", daemon=True)
+        try:
+            thread.start()
+        except Exception:
+            self._lock.release()
+            raise
+        return True
 
     def reschedule(self):
         self._wake.set()
