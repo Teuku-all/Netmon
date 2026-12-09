@@ -9,4 +9,7 @@ services:
     volumes:
       - ./data:/data
       - ./config.json:/app/config.json:ro
+      # Opsional: aktifkan jika Suricata berjalan di host ini, lalu isi
+      # /logs/suricata/eve.json pada Pengaturan → Pemantauan event jaringan.
+      # - /var/log/suricata:/logs/suricata:ro
     env_file: .env

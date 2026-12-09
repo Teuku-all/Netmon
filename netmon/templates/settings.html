@@ -31,6 +31,24 @@
     <div class="panel-foot"><span></span><button class="btn">{{ icon('check') }}Simpan pengaturan scan</button></div>
   </form>
 
+  <form method="post" class="panel" id="pemantauan-event">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="security_monitor">
+    <div class="panel-head"><div><h2>Pemantauan event jaringan</h2><p>Baca alert dan koneksi dari log Suricata EVE.</p></div></div>
+    <div class="panel-body">
+      <div class="field">
+        <label for="eve-path">Path file EVE JSON</label>
+        <input id="eve-path" name="suricata_eve_path" class="mono" value="{{ s.suricata_eve_path or '' }}" placeholder="/var/log/suricata/eve.json">
+        <div class="hint">NetMon hanya membaca metadata event; isi paket tidak disimpan. Akun yang menjalankan NetMon perlu izin baca ke file ini. Untuk Docker, mount folder log Suricata sebagai read-only.</div>
+      </div>
+      <div class="field">
+        <label for="event-retention">Simpan event selama (hari)</label>
+        <input id="event-retention" name="security_event_retention_days" type="number" min="1" max="365" value="{{ s.security_event_retention_days or 30 }}">
+      </div>
+      <p class="hint">Percobaan login ke NetMon dicatat otomatis. Koneksi dan permintaan HTTP ke perangkat muncul setelah Suricata menghasilkan log EVE; aktifkan jenis event <code>alert</code>, <code>flow</code>, dan <code>http</code>.</p>
+    </div>
+    <div class="panel-foot"><span></span><button class="btn">{{ icon('check') }}Simpan pemantauan event</button></div>
+  </form>
+
   <form method="post" class="panel" id="notifikasi">
     <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="section" value="alerts">
     <div class="panel-head"><div><h2>Notifikasi</h2><p>Siapa yang diberi tahu saat anomali baru muncul.</p></div></div>
@@ -110,7 +128,7 @@
   </div>
   <div class="panel-body">
     <dl class="dbstats" style="margin:0">
-      {% for t, l in [('scans','Scan'),('hosts','Catatan perangkat'),('ports','Catatan port'),('anomalies','Anomali'),('assets','Aset'),('alert_log','Notifikasi')] %}
+      {% for t, l in [('scans','Scan'),('hosts','Catatan perangkat'),('ports','Catatan port'),('anomalies','Anomali'),('security_events','Event keamanan'),('assets','Aset'),('alert_log','Notifikasi')] %}
       <div><dt>{{ l }}</dt><dd>{{ dbinfo.counts[t] }}</dd></div>
       {% endfor %}
     </dl>

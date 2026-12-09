@@ -6,6 +6,7 @@ import time
 
 from . import alerts, anomaly, scanner
 from .db import now_iso
+from .event_monitor import SuricataEveMonitor
 
 log = logging.getLogger("netmon.service")
 
@@ -18,6 +19,7 @@ class ScanService:
         self._wake = threading.Event()
         self.next_run_at = None
         self.mock = os.environ.get("NETMON_MOCK") == "1"
+        self.event_monitor = SuricataEveMonitor(db)
 
     @property
     def running(self):
@@ -140,13 +142,19 @@ class ScanService:
 
     # ------------------------------------------------------------------
     def start(self):
+        self.start_event_monitor()
         t = threading.Thread(target=self._loop, name="netmon-scheduler", daemon=True)
         t.start()
         return t
 
+    def start_event_monitor(self):
+        """Start event collection without enabling scheduled Nmap scans."""
+        return self.event_monitor.start()
+
     def stop(self):
         self._stop.set()
         self._wake.set()
+        self.event_monitor.stop()
 
     def trigger_now(self):
         """Start a manual scan atomically; False means a scan is already active."""

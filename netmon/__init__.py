@@ -19,6 +19,8 @@ DEFAULT_SETTINGS = {
     "retention_days": 90,
     "host_spike_pct": 30,
     "keep_raw_xml": True,
+    "suricata_eve_path": "",
+    "security_event_retention_days": 30,
     "alerts": {
         "min_severity": "high",
         "base_url": "",
@@ -86,4 +88,6 @@ def create_app(config_path=None, start_scheduler=True):
         log.warning("MODE SIMULASI AKTIF (NETMON_MOCK=1): data scan adalah data contoh.")
     if start_scheduler:
         service.start()
+    else:
+        service.start_event_monitor()
     return app

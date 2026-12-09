@@ -549,6 +549,10 @@ input[type=checkbox]{width:16px;height:16px;min-height:0;accent-color:var(--acce
 }
 
 /* ---------- pemilih tema ---------- */
+.events-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1180px){.events-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.events-metrics{grid-template-columns:1fr}}
+
 .theme-toggle{width:34px;height:34px;flex:none;display:grid;place-items:center;margin-left:auto;padding:0;
   color:var(--ink-2);background:rgba(255,255,255,.045);border:1px solid var(--line-strong);border-radius:10px;cursor:pointer;
   transition:background var(--t-fast),color var(--t-fast),border-color var(--t-fast)}

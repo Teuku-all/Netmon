@@ -101,6 +101,32 @@ CREATE TABLE IF NOT EXISTS alert_log (
     message TEXT,
     error TEXT
 );
+
+CREATE TABLE IF NOT EXISTS security_events (
+    id INTEGER PRIMARY KEY,
+    fingerprint TEXT NOT NULL UNIQUE,
+    occurred_at TEXT NOT NULL,
+    source TEXT NOT NULL,              -- suricata | web
+    event_type TEXT NOT NULL,
+    src_ip TEXT,
+    src_port INTEGER,
+    dest_ip TEXT,
+    dest_port INTEGER,
+    proto TEXT,
+    severity TEXT NOT NULL DEFAULT 'info',
+    category TEXT,
+    signature TEXT,
+    action TEXT,
+    suspicious INTEGER NOT NULL DEFAULT 0,
+    reason TEXT,
+    ml_score REAL,
+    ml_suspicious INTEGER NOT NULL DEFAULT 0,
+    ml_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_security_event_time ON security_events(occurred_at);
+CREATE INDEX IF NOT EXISTS idx_security_event_source ON security_events(src_ip, dest_ip, dest_port);
+CREATE INDEX IF NOT EXISTS idx_security_events_src_time ON security_events(src_ip, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_security_event_suspicious ON security_events(suspicious, occurred_at);
 """
 
 
@@ -114,6 +140,13 @@ class Database:
         self._lock = threading.RLock()
         with self.conn() as c:
             c.executescript(SCHEMA)
+            columns = {row["name"] for row in c.execute("PRAGMA table_info(security_events)")}
+            if "ml_score" not in columns:
+                c.execute("ALTER TABLE security_events ADD COLUMN ml_score REAL")
+            if "ml_suspicious" not in columns:
+                c.execute("ALTER TABLE security_events ADD COLUMN ml_suspicious INTEGER NOT NULL DEFAULT 0")
+            if "ml_reason" not in columns:
+                c.execute("ALTER TABLE security_events ADD COLUMN ml_reason TEXT")
 
     @contextmanager
     def conn(self):
@@ -205,7 +238,7 @@ class Database:
         return {r["ip"]: dict(r) for r in self.query("SELECT * FROM assets")}
 
     # ---------- pemeliharaan ----------
-    TABLES = ("scans", "hosts", "ports", "anomalies", "assets", "alert_log", "users")
+    TABLES = ("scans", "hosts", "ports", "anomalies", "security_events", "assets", "alert_log", "users")
 
     def stats(self):
         """Ringkasan isi database untuk halaman Pengaturan."""

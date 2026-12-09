@@ -1,0 +1,60 @@
+{% extends "base.html" %}{% from "_macros.html" import sev, icon, page_head %}
+{% block title %}Aktivitas jaringan{% endblock %}
+{% block content %}
+{% call page_head('Aktivitas jaringan', 'Riwayat alert IDS, koneksi ke perangkat yang dikenal, dan percobaan login ke NetMon.') %}
+  <a class="btn ghost" href="{{ url_for('main.settings') }}#pemantauan-event">{{ icon('settings') }}Sumber log</a>
+{% endcall %}
+
+{% if not eve_path %}
+<div class="callout warn"><span>{{ icon('info') }}</span><div><b>Log jaringan belum dikonfigurasi.</b><br>NetMon mencatat percobaan login ke situsnya sendiri. Untuk melihat koneksi ke perangkat dan port, hubungkan log Suricata EVE di Pengaturan.</div></div>
+{% elif not eve_readable %}
+<div class="callout warn"><span>{{ icon('info') }}</span><div><b>File log Suricata belum bisa dibaca.</b><br>Pastikan path benar dan akun yang menjalankan NetMon memiliki izin baca: <code>{{ eve_path }}</code></div></div>
+{% else %}
+<div class="callout"><span>{{ icon('check-circle') }}</span><div><b>Path log Suricata tersedia.</b> Event EVE baru dibaca otomatis. Model perilaku NetMon membandingkan event baru dengan pola historis per sumber; skornya petunjuk untuk ditinjau, bukan keputusan otomatis.</div></div>
+{% endif %}
+
+<div class="metrics events-metrics gap-top">
+  <div class="metric"><div class="k">{{ icon('history') }}Event hari ini</div><div class="v">{{ stats.total or 0 }}</div><div class="s">Koneksi, alert, dan login</div></div>
+  <div class="metric"><div class="k">{{ icon('alert') }}Perlu ditinjau</div><div class="v {{ 'alert' if stats.suspicious }}">{{ stats.suspicious or 0 }}</div><div class="s">Alert dan pola mencurigakan</div></div>
+  <div class="metric"><div class="k">{{ icon('shield') }}Dari Suricata</div><div class="v">{{ stats.suricata or 0 }}</div><div class="s">Event jaringan yang disimpan</div></div>
+  <div class="metric"><div class="k">{{ icon('flask') }}Model perilaku</div><div class="v {{ 'alert' if stats.ml_suspicious }}">{{ stats.ml_suspicious or 0 }}</div><div class="s">Ditandai dari {{ stats.ml_scored or 0 }} event yang dinilai</div></div>
+</div>
+
+<section class="panel gap-top">
+  <div class="panel-head">
+    <div><h2>Event terbaru</h2><p>NetMon menyimpan alamat dan port, tanpa menyimpan isi trafik.</p></div>
+    <form method="get" class="toolbar">
+      <select name="view" aria-label="Filter event">
+        <option value="suspicious" {{ 'selected' if event_filter=='suspicious' }}>Perlu ditinjau</option>
+        <option value="ml" {{ 'selected' if event_filter=='ml' }}>Ditandai model</option>
+        <option value="all" {{ 'selected' if event_filter=='all' }}>Semua event</option>
+        <option value="suricata" {{ 'selected' if event_filter=='suricata' }}>Suricata</option>
+        <option value="web" {{ 'selected' if event_filter=='web' }}>Login NetMon</option>
+      </select>
+      <input type="search" name="q" value="{{ q }}" placeholder="Cari IP atau keterangan">
+      <button class="btn ghost sm">{{ icon('search') }}Cari</button>
+    </form>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Waktu</th><th>Jenis</th><th>Sumber</th><th>Tujuan</th><th>Protokol</th><th>Tingkat</th><th>Keterangan</th></tr></thead>
+    <tbody>
+      {% for e in rows %}
+      <tr>
+        <td class="nowrap">{{ e.occurred_at|dt }}<div class="sub">{{ e.occurred_at|ago }}</div></td>
+        <td>{% if e.source=='web' %}Login{% elif e.event_type=='alert' %}Alert IDS{% elif e.event_type=='drop' %}Diblokir{% elif e.event_type=='http' %}Permintaan HTTP{% else %}Koneksi{% endif %}{% if e.suspicious %}<div class="sub" style="color:var(--high)">Perlu ditinjau</div>{% endif %}</td>
+        <td class="mono">{{ e.src_ip or '—' }}{% if e.src_port %}:{{ e.src_port }}{% endif %}</td>
+        <td class="mono">{{ e.dest_ip or 'NetMon' }}{% if e.dest_port %}:{{ e.dest_port }}{% endif %}</td>
+        <td>{{ e.proto or '—' }}</td>
+        <td>{{ sev(e.severity) }}{% if e.ml_score is not none %}<div class="sub">Skor model {{ e.ml_score|round|int }}/100</div>{% endif %}</td>
+        <td><b>{{ e.signature or e.reason or ('Login berhasil' if e.event_type=='login_success' else ('Percobaan login gagal' if e.event_type=='login_failed' else e.category or 'Event jaringan')) }}</b>
+          {% if e.reason and e.signature %}<div class="sub">{{ e.reason }}</div>{% endif %}
+          {% if e.ml_suspicious %}<div class="sub" style="color:var(--high)">Pola model: {{ e.ml_reason }}</div>{% elif e.ml_reason %}<div class="sub">Model: {{ e.ml_reason }}</div>{% endif %}
+          {% if e.action %}<div class="sub">Tindakan: {{ e.action }}</div>{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7"><div class="empty">{{ icon('check-circle') }}<b>Tidak ada event pada filter ini</b><span>Alert baru dan koneksi yang cocok dengan aturan akan muncul di sini.</span></div></td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

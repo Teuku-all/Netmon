@@ -15,6 +15,7 @@ NetMon adalah aplikasi web yang **memindai jaringan dengan Nmap secara otomatis 
 | Alur penanganan | Anomali bisa ditandai **ditangani** / **selesai** beserta catatan dan nama petugasnya. Ada ekspor CSV untuk laporan. |
 | Selesai otomatis | Host yang kembali online, port mencurigakan yang sudah ditutup, dsb. otomatis ditandai selesai. |
 | Keamanan | Login dengan password ter-hash, proteksi CSRF, pembatasan percobaan login, validasi target & opsi Nmap (tanpa shell). |
+| Aktivitas jaringan | Membaca log Suricata EVE JSON secara opsional; mencatat koneksi ke perangkat yang dikenal, alert IDS, pola port berulang, percobaan login NetMon, dan skor model perilaku tanpa supervisi. |
 
 ### Jenis anomali yang dideteksi
 
@@ -100,6 +101,23 @@ NetMon memakai **SQLite**: satu file `data/netmon.db` (lokasi folder bisa diubah
 4. **Pengaturan → Notifikasi**: aktifkan email/Telegram/webhook, lalu tekan **Kirim notifikasi uji**.
 
 Dengan baseline, NetMon tidak hanya melihat "apa yang berubah", tetapi juga "apa yang tidak seharusnya ada".
+
+### Pantau percobaan koneksi dan port (opsional)
+
+Nmap hanya mengambil gambaran port saat scan. Untuk mencatat koneksi dan alert yang terjadi di antaranya, NetMon dapat membaca file **Suricata EVE JSON**:
+
+1. Jalankan Suricata pada gateway atau sensor yang dapat melihat trafik yang ingin dipantau. Log Suricata harus dapat dibaca oleh akun NetMon.
+2. Pastikan output EVE JSON Suricata menulis jenis event `alert`, `flow`, `http`, dan `drop` ke `eve.json`.
+3. Buka **Pengaturan → Pemantauan event jaringan** dan isi path EVE JSON, misalnya `/var/log/suricata/eve.json`.
+4. Buka **Aktivitas jaringan** untuk melihat sumber, tujuan, port, dan keterangan event.
+
+NetMon menandai alert IDS, paket yang diblokir, koneksi ke port di luar daftar port aset yang diizinkan, serta pola koneksi berulang (8 kombinasi perangkat-port atau 12 koneksi dari satu sumber dalam 60 detik). Percobaan login ke situs NetMon juga dicatat. Password dan isi paket tidak disimpan. Anggap temuan sebagai petunjuk untuk ditinjau, bukan bukti bahwa seseorang menyerang.
+
+### Model perilaku (ML)
+
+Model tanpa supervisi belajar dari riwayat event hingga 30 hari per IP sumber. Model membandingkan jumlah event, variasi port dan perangkat tujuan, login gagal, serta alert/drop per jendela waktu dengan median dan deviasi historis yang tahan terhadap outlier. Skor 70/100 atau lebih ditandai **Ditandai model**; model memakai baseline jaringan sementara sumber belum memiliki minimal 10 jendela data. Skor hanya membantu triase dan tidak memblokir koneksi. Event baru dinilai setelah model memiliki cukup data.
+
+Jika NetMon berjalan dalam Docker, mount log Suricata sebagai read-only ke container, misalnya `/var/log/suricata:/logs/suricata:ro`, lalu gunakan path `/logs/suricata/eve.json` di Pengaturan. Sensor harus berada pada titik jaringan yang menerima trafik terkait; memasang Suricata di komputer lain saja belum tentu membuat seluruh trafik Wi‑Fi terlihat.
 
 ## Notifikasi
 

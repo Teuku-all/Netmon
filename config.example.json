@@ -6,6 +6,8 @@
     "nmap_args": "-sV -T4 --top-ports 1000 --host-timeout 5m",
     "interval_minutes": 30,
     "retention_days": 90,
+    "suricata_eve_path": "",
+    "security_event_retention_days": 30,
     "host_spike_pct": 30,
     "alerts": {
       "min_severity": "high",

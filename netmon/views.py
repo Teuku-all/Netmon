@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import alerts, scanner
 from .anomaly import SEVERITY_ORDER, parse_allowed
 from .db import now_iso
+from .event_monitor import record_web_event
 
 bp = Blueprint("main", __name__)
 
@@ -102,11 +103,14 @@ def login():
         ip = request.remote_addr
         attempts = [t for t in _failed.get(ip, []) if t > time.time() - 600]
         if len(attempts) >= 5:
+            record_web_event(db(), "login_throttled", ip, request.environ.get("SERVER_PORT"),
+                             suspicious=True, reason="Batas percobaan login tercapai.")
             flash("Terlalu banyak percobaan gagal. Coba lagi dalam 10 menit.", "error")
             return render_template("login.html"), 429
         u = request.form.get("username", "").strip()
         row = db().query("SELECT * FROM users WHERE username=?", (u,), one=True)
         if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
+            record_web_event(db(), "login_success", ip, request.environ.get("SERVER_PORT"))
             session.clear()
             session["user"] = u
             session["csrf"] = secrets.token_urlsafe(32)
@@ -114,6 +118,18 @@ def login():
             nxt = request.args.get("next", "")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("main.dashboard"))
         _failed[ip] = attempts + [time.time()]
+        prior_failures = db().query(
+            "SELECT COUNT(*) AS n FROM security_events WHERE source='web' "
+            "AND event_type='login_failed' AND src_ip=? "
+            "AND julianday('now') - julianday(occurred_at) <= 10.0/1440",
+            (ip,), one=True,
+        )["n"]
+        repeated = prior_failures + 1 >= 5
+        record_web_event(
+            db(), "login_failed", ip, request.environ.get("SERVER_PORT"),
+            suspicious=repeated,
+            reason="Lima atau lebih percobaan login gagal dari IP ini dalam 10 menit." if repeated else None,
+        )
         flash("Username atau password salah.", "error")
     return render_template("login.html")
 
@@ -239,6 +255,40 @@ def anomalies():
     sql, params, status, sev, q = _anomaly_filter()
     return render_template("anomalies.html", rows=db().query(sql, params),
                            status=status, sev=sev, q=q, severities=list(SEVERITY_ORDER))
+
+
+@bp.route("/events")
+@login_required
+def security_events():
+    event_filter = request.args.get("view", "suspicious")
+    q = request.args.get("q", "").strip()
+    sql = "SELECT * FROM security_events WHERE 1=1"
+    params = []
+    if event_filter == "suspicious":
+        sql += " AND suspicious=1"
+    elif event_filter == "ml":
+        sql += " AND ml_suspicious=1"
+    elif event_filter in ("suricata", "web"):
+        sql += " AND source=?"
+        params.append(event_filter)
+    if q:
+        sql += " AND (src_ip LIKE ? OR dest_ip LIKE ? OR signature LIKE ? OR reason LIKE ? OR ml_reason LIKE ?)"
+        params.extend([f"%{q}%"] * 5)
+    sql += " ORDER BY occurred_at DESC, id DESC LIMIT 300"
+    rows = db().query(sql, params)
+    path = (db().get_setting("suricata_eve_path", "") or "").strip()
+    eve_readable = bool(path and os.path.isfile(path) and os.access(path, os.R_OK))
+    stats = db().query(
+        "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN suspicious=1 THEN 1 ELSE 0 END),0) AS suspicious, "
+        "COALESCE(SUM(CASE WHEN ml_suspicious=1 THEN 1 ELSE 0 END),0) AS ml_suspicious, "
+        "COALESCE(SUM(CASE WHEN ml_score IS NOT NULL THEN 1 ELSE 0 END),0) AS ml_scored, "
+        "COALESCE(SUM(CASE WHEN source='suricata' THEN 1 ELSE 0 END),0) AS suricata "
+        "FROM security_events WHERE occurred_at >= ?",
+        ((datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)).isoformat(),),
+        one=True,
+    )
+    return render_template("events.html", rows=rows, event_filter=event_filter, q=q,
+                           eve_path=path, eve_readable=eve_readable, stats=stats)
 
 
 @bp.route("/anomalies/export.csv")
@@ -401,6 +451,22 @@ def settings():
                 cfg[k] = bool(request.form.get(k))
             d.set_setting("alerts", cfg)
             flash("Pengaturan notifikasi disimpan.", "ok")
+        elif section == "security_monitor":
+            eve_path = os.path.expanduser(request.form.get("suricata_eve_path", "").strip())
+            try:
+                retention = int(request.form.get("security_event_retention_days", 30))
+                if eve_path and not os.path.isabs(eve_path):
+                    raise ValueError("Path log Suricata harus berupa path absolut.")
+                if "\x00" in eve_path:
+                    raise ValueError("Path log tidak valid.")
+                if not 1 <= retention <= 365:
+                    raise ValueError("Retensi event harus antara 1–365 hari.")
+            except ValueError as e:
+                flash(str(e), "error")
+                return redirect(url_for("main.settings"))
+            d.set_setting("suricata_eve_path", eve_path)
+            d.set_setting("security_event_retention_days", retention)
+            flash("Pemantauan event disimpan. Log baru akan dibaca otomatis jika file bisa diakses.", "ok")
         elif section == "test_alert":
             sample = [{"type": "TEST", "severity": "high", "ip": None, "port": None,
                        "title": "Uji coba notifikasi NetMon", "detail": "Jika pesan ini diterima, kanal notifikasi berfungsi."}]
@@ -423,7 +489,8 @@ def settings():
 
     alert_log = d.query("SELECT * FROM alert_log ORDER BY id DESC LIMIT 15")
     return render_template("settings.html", s={k: d.get_setting(k) for k in (
-        "targets", "nmap_args", "interval_minutes", "retention_days", "scheduler_enabled")},
+        "targets", "nmap_args", "interval_minutes", "retention_days", "scheduler_enabled",
+        "suricata_eve_path", "security_event_retention_days")},
         a=d.get_setting("alerts", {}), alert_log=alert_log, severities=list(SEVERITY_ORDER),
         dbinfo=d.stats())
 
